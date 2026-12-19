@@ -1,0 +1,136 @@
+-- From lanes to bits: the lemmas that tie the code twin (specs/Keccak.antt) to FIPS 202's
+-- bit-level KECCAK-f (fips202/specs/Fips202.antt). They cite no goal.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bits use
+    bit_not, bit_not_of_lt, mul-two-pow-bit_or, test_bit, test_bit-bit_and, test_bit-bit_not,
+    test_bit-bit_or, test_bit-bit_xor, test_bit-div-two-pow, test_bit-mod-two-pow, test_bit-mul-two-pow,
+    test_bit_of_lt-two-pow, two-pow-pos
+from native.Nat use div-lt_iff_lt-mul, mod-eq_of_lt, pow-add
+from native.Bool use eqb, leb, ltb
+from native.List use get_or, length
+from std.Bool use Bool, beq, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], map, map-map, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.fips202.specs.Fips202 use bit, bits_and, bits_not, bits_xor, indices, of_fn, rotate_left, xor_bit
+from Rattle.sha3.specs.Keccak use lane_bits, not64, rotl
+
+-- Lists made by of_fn.
+
+pub get_or-indices {ℓ} : {A : Type ℓ} (f : ℕ → A) (k n i : ℕ) (d : A) → i < n → get_or (map f (indices k n)) i d ≡ f (k + i)
+get_or-indices f k zero i d h = absurd omega
+get_or-indices f k (suc n) zero d h = let e : k ≡ k + 0 = omega in ap f e
+get_or-indices f k (suc n) (suc i) d h =
+    let e : suc k + i ≡ k + suc i = omega in
+    get_or-indices f (suc k) n i d omega ∙ ap f e
+
+pub get_or-of_fn {ℓ} : {A : Type ℓ} (n : ℕ) (f : ℕ → A) (i : ℕ) (d : A) → i < n → get_or (of_fn n f) i d ≡ f i
+get_or-of_fn n f i d h = let e : 0 + i ≡ i = omega in get_or-indices f 0 n i d h ∙ ap f e
+
+pub map-indices-ext {ℓ} : {A : Type ℓ} (f g : ℕ → A) (k n : ℕ) → ((i : ℕ) → k ≤ i → i < k + n → f i ≡ g i) → map f (indices k n) ≡ map g (indices k n)
+map-indices-ext f g k zero h = refl
+map-indices-ext f g k (suc n) h =
+    ap₂ (λ a l. a ∷ l) (h k omega omega) (map-indices-ext f g (suc k) n (λ i p q. h i omega omega))
+
+pub of_fn-ext {ℓ} : {A : Type ℓ} (n : ℕ) (f g : ℕ → A) → ((i : ℕ) → i < n → f i ≡ g i) → of_fn n f ≡ of_fn n g
+of_fn-ext n f g h = map-indices-ext f g 0 n (λ i p q. h i omega)
+
+-- Lanes as bits.
+
+xor_bit-beq : (p q : Bool) → not (beq p q) ≡ xor_bit p q
+xor_bit-beq true true = refl
+xor_bit-beq true false = refl
+xor_bit-beq false true = refl
+xor_bit-beq false false = refl
+
+pub bit-lane_bits : (v z : ℕ) → z < 64 → bit (lane_bits v) z ≡ test_bit v z
+unfolding lane_bits
+bit-lane_bits v z h = get_or-of_fn 64 (λ z. test_bit v z) z false h
+
+pub lane_bits-def : (v : ℕ) → lane_bits v ≡ of_fn 64 (λ z. test_bit v z)
+unfolding lane_bits
+lane_bits-def v = refl
+
+pub length-lane_bits : (v : ℕ) → length (lane_bits v) ≡ 64
+unfolding lane_bits
+length-lane_bits v = refl
+
+-- Each of FIPS 202's operations on lanes, on numbers. The others are bits_and and bits_not.
+pub lane_bits-xor : (a b : ℕ) → lane_bits (bit_xor a b) ≡ bits_xor (lane_bits a) (lane_bits b)
+lane_bits-xor a b =
+    let g = λ (i : ℕ). xor_bit (bit (lane_bits a) i) (bit (lane_bits b) i) in
+    lane_bits-def (bit_xor a b)
+    ∙ of_fn-ext 64 (λ z. test_bit (bit_xor a b) z) g (λ i h.
+        test_bit-bit_xor a b i ∙ xor_bit-beq (test_bit a i) (test_bit b i)
+        ∙ ap₂ xor_bit (sym (bit-lane_bits a i h)) (sym (bit-lane_bits b i h)))
+    ∙ ap (λ n. of_fn n g) (sym (length-lane_bits a))
+
+pub lane_bits-and : (a b : ℕ) → lane_bits (bit_and a b) ≡ bits_and (lane_bits a) (lane_bits b)
+lane_bits-and a b =
+    let g = λ (i : ℕ). bit (lane_bits a) i && bit (lane_bits b) i in
+    lane_bits-def (bit_and a b)
+    ∙ of_fn-ext 64 (λ z. test_bit (bit_and a b) z) g (λ i h.
+        test_bit-bit_and a b i
+        ∙ ap₂ (λ p q. p && q) (sym (bit-lane_bits a i h)) (sym (bit-lane_bits b i h)))
+    ∙ ap (λ n. of_fn n g) (sym (length-lane_bits a))
+
+pub lane_bits-not : (a : ℕ) → a < 2 ^ 64 → lane_bits (not64 a) ≡ bits_not (lane_bits a)
+lane_bits-not a h =
+    let flip : (z : ℕ) → z < 64 → test_bit (not64 a) z ≡ not (test_bit a z) =
+        λ z p. rw (sym (bit_not_of_lt 64 a h), test_bit-bit_not 64 a z) (grind_qf) in
+    lane_bits-def (not64 a)
+    ∙ of_fn-ext 64 (λ z. test_bit (not64 a) z) (λ z. not (test_bit a z)) flip
+    ∙ sym (map-map not (λ z. test_bit a z) (indices 0 64))
+    ∙ ap (λ l. map not l) (sym (lane_bits-def a))
+
+-- Rotation. For 0 < k < 64, a lane rotated left by k is its low 64 - k bits moved up by k,
+-- and its high k bits moved down by 64 - k; the two parts share no bit.
+rotl-split : (a k : ℕ) → 0 < k → k < 64 → rotl a k ≡ (a * 2 ^ k + a / 2 ^ (64 - k)) % 2 ^ 64
+rotl-split a k p q =
+    let e1 : 64 - (64 - k % 64) % 64 ≡ k = omega in
+    let e2 : (64 - k % 64) % 64 ≡ 64 - k = omega in
+    ap₂ (λ i j. (a * 2 ^ i + a / 2 ^ j) % 2 ^ 64) e1 e2
+
+high-part-small : (a k : ℕ) → a < 2 ^ 64 → k < 64 → a / 2 ^ (64 - k) < 2 ^ k
+high-part-small a k h q =
+    let e0 : 64 ≡ k + (64 - k) = omega in
+    let e : 2 ^ 64 ≡ 2 ^ k * 2 ^ (64 - k) = ap (λ n. 2 ^ n) e0 ∙ pow-add 2 k (64 - k) in
+    (div-lt_iff_lt-mul (two-pow-pos (64 - k))).1 (subst (λ n. a < n) e h)
+
+pub test_bit-rotl : (a k z : ℕ) → a < 2 ^ 64 → 0 < k → k < 64 → z < 64 → test_bit (rotl a k) z ≡ test_bit a ((z + 64 - k) % 64)
+test_bit-rotl a k z h p q r =
+    let parts : a * 2 ^ k + a / 2 ^ (64 - k) ≡ bit_or (a * 2 ^ k) (a / 2 ^ (64 - k)) =
+        sym (mul-two-pow-bit_or k a (a / 2 ^ (64 - k)) (high-part-small a k h q)) in
+    let unrolled : test_bit (rotl a k) z ≡ ((leb k z && test_bit a (z - k)) || test_bit a (64 - k + z)) =
+        rw (rotl-split a k p q, parts, test_bit-mod-two-pow 64, test_bit-bit_or, test_bit-mul-two-pow k,
+            test_bit-div-two-pow (64 - k)) (grind_qf) in
+    let cases : (z < k) ⊎ (k ≤ z) = omega in
+    elim cases [
+      | inl lt ↦
+          let i : (z + 64 - k) % 64 ≡ 64 - k + z = omega in
+          unrolled ∙ grind (i)
+      | inr ge ↦
+          let i : (z + 64 - k) % 64 ≡ z - k = omega in
+          let off : test_bit a (64 - k + z) ≡ false = test_bit_of_lt-two-pow 64 a (64 - k + z) h omega in
+          unrolled ∙ grind (i, off)
+    ]
+
+pub lane_bits-rotl : (a k : ℕ) → a < 2 ^ 64 → 0 < k → k < 64 → lane_bits (rotl a k) ≡ rotate_left (lane_bits a) k
+lane_bits-rotl a k h p q =
+    let g = λ (i : ℕ). bit (lane_bits a) ((i + 64 - k % 64) % 64) in
+    let pointwise : (i : ℕ) → i < 64 → test_bit (rotl a k) i ≡ g i =
+        λ i r.
+          let j : (i + 64 - k) % 64 ≡ (i + 64 - k % 64) % 64 = ap (λ m. (i + 64 - m) % 64) (sym (mod-eq_of_lt q)) in
+          test_bit-rotl a k i h p q r ∙ ap (test_bit a) j ∙ sym (bit-lane_bits a ((i + 64 - k % 64) % 64) omega) in
+    lane_bits-def (rotl a k)
+    ∙ of_fn-ext 64 (λ z. test_bit (rotl a k) z) g pointwise
+    ∙ ap (λ n. cond (eqb n 0) (lane_bits a) (of_fn n (λ i. bit (lane_bits a) ((i + n - k % n) % n)))) (sym (length-lane_bits a))
+
+pub rotate_left-zero : (a : ℕ) → rotate_left (lane_bits a) 0 ≡ lane_bits a
+rotate_left-zero a =
+    let g = λ (i : ℕ). bit (lane_bits a) ((i + 64 - 0 % 64) % 64) in
+    let back : of_fn 64 g ≡ lane_bits a =
+        of_fn-ext 64 g (λ z. test_bit a z) (λ i r. bit-lane_bits a ((i + 64 - 0 % 64) % 64) omega ∙ ap (test_bit a) (omega))
+        ∙ sym (lane_bits-def a) in
+    sym (ap (λ n. cond (eqb n 0) (lane_bits a) (of_fn n (λ i. bit (lane_bits a) ((i + n - 0 % n) % n)))) (sym (length-lane_bits a))) ∙ back
