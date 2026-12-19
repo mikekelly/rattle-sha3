@@ -2,6 +2,8 @@
 // Copyright (c) Microsoft Corporation. Licensed under the MIT license.
 // Modified for Rattle, 2026-12-19: see docs/PORTING.md.
 
+#![targets("x86_64-linux")]
+
 //! Keccak-f[1600], the textbook way: the five step mappings of FIPS 202 §3.2 on 25 lanes.
 //!
 //! The state is 25 lanes, lane W(5y + x) holding the lane at (x, y), so that the rate is a
@@ -17,6 +19,8 @@
 //! ```
 
 pub type Keccak1600 = [u64; 25];
+
+ghost { use Rattle.fips202.specs.Fips202 as fips };
 
 
 
@@ -172,6 +176,7 @@ fn keccak_iota(state: &mut Keccak1600, rnd: usize)
 fn keccak_perm_round(state: &mut Keccak1600, rnd: usize)
     requires { rnd < 24 }
     ensures { state.new ≡ specs.round state.old rnd }
+    ensures bits { specs.to_state state.new ≡ fips.Rnd (specs.to_state state.old) rnd }
 {
     keccak_theta(state);
     keccak_rho(state);
@@ -185,6 +190,7 @@ fn keccak_perm_round(state: &mut Keccak1600, rnd: usize)
 #[total]
 fn keccak_permute_textbook(p_state: &mut Keccak1600)
     ensures { p_state.new ≡ specs.permute p_state.old }
+    ensures bits { specs.to_state p_state.new ≡ fips.rounds 24 0 (specs.to_state p_state.old) }
 {
     for r in 0usize..24 {
         keccak_perm_round(p_state, r)
@@ -194,6 +200,7 @@ fn keccak_permute_textbook(p_state: &mut Keccak1600)
 #[total]
 pub fn keccak_permute(p_state: &mut Keccak1600)
     ensures { p_state.new ≡ specs.permute p_state.old }
+    ensures fips202 { specs.to_bits p_state.new ≡ fips.KECCAK_f (specs.to_bits p_state.old) }
 {
     keccak_permute_textbook(p_state);
 }

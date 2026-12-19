@@ -5,7 +5,7 @@
 from Prim.Native.Nat use bit_and, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
 from native.Bits use test_bit
 from std.Bool use Bool
-from Rattle.fips202.specs.Fips202 use of_fn
+from Rattle.fips202.specs.Fips202 use State, of_fn, of_xy
 from native.List use get_or, set
 from std.List use List, [], ◌∷◌
 from Rattle.core.specs.Numbers.Bits use rotate_left
@@ -128,3 +128,7 @@ lane_bits v = of_fn 64 (λ z. test_bit v z)
 
 unfoldable pub to_bits : List ℕ → List Bool
 to_bits s = of_fn 1600 (λ i. test_bit (lane s (i / 64)) (i % 64))
+
+-- A list of 25 lanes as FIPS 202's state A[x][y], with lane 5y + x at (x, y).
+abbrev pub to_state : List ℕ → State
+to_state s = of_xy (λ x y. lane_bits (lane s (5 * y + x)))

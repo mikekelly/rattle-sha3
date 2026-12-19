@@ -1,10 +1,14 @@
 load("@rattle//bazel:rules.bzl", "rattle_library")
 
+# The sponge and the SHA-3 and SHAKE functions. Tested, but its proofs are not done, so it is
+# built without them for now (see README.md). Keccak-f, which it calls, is proved in //keccak.
 rattle_library(
     name = "sha3",
     deps = [
         "//fips202",
+        "//keccak",
         "@rattle//library/std",
     ],
+    proved = False,
     visibility = ["//visibility:public"],
 )

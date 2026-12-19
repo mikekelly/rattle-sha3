@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# Keccak-f[1600], proved to be FIPS 202's KECCAK-f on the 1600 bits of the state.
+rattle_library(
+    name = "keccak",
+    deps = [
+        "//fips202",
+        "@rattle//library/std",
+    ],
+    visibility = ["//visibility:public"],
+)

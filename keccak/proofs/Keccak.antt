@@ -1,0 +1,102 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Keccak ⦃this_target : ThisTarget⦄ where
+
+from Rattle.keccak.crate.needs use
+    keccak_perm_round-returns-clause-bits-goal, keccak_permute-returns-clause-fips202-goal,
+    keccak_permute_textbook-loop-r-preserved-goal, keccak_permute_textbook-returns-clause-bits-goal,
+    keccak_permute_textbook-returns-goal, keccak_theta-returns-goal
+from Prim.Native.Nat use suc, ◌+◌, ◌%◌
+from Rattle.fips202.specs.Fips202 use KECCAK_f, KECCAK_p, Rnd, rounds as fips_rounds, stateToString
+from Rattle.keccak.specs.Keccak use round, rounds, to_bits
+from Rattle.keccak.crate.proofs use fips-rounds-from-zero, rounds-from-zero
+from Rattle.keccak.crate.proofs.Bridge use stateToString-to_state, stringToState-to_bits
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from native.List use get_elem?, get_elem?-eq-get_or, length
+from std.List use List
+from std.Option use some
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.fips202.specs.Fips202 use ι, θ, π, ρ, χ
+use Rattle.keccak.specs.Keccak as code
+from Rattle.keccak.specs.Keccak use chi, iota, pi, rho, to_state
+from Rattle.keccak.crate.proofs.Steps use chi-bits, iota-bits, pi-bits, rho-bits, theta-bits
+from Rattle.keccak.specs.Keccak use column_sum, permute, theta
+from RattleGenerated.Prelude use Some, ◌≡◌
+from native.List use replicate
+
+pub keccak_theta-returns {𝓁} : keccak_theta-returns-goal {𝓁}
+unfolding replicate
+keccak_theta-returns known =
+    let e6 : Some known.keccak_column_sum-col_sum-5.result ≡ Some known.element-col_sum-6.value = known.element-col_sum-6.is in
+    let e7 : Some known.keccak_column_sum-col_sum-2.result ≡ Some known.element-col_sum-7.value = known.element-col_sum-7.is in
+    let e8 : Some known.keccak_column_sum-col_sum.result ≡ Some known.element-col_sum-8.value = known.element-col_sum-8.is in
+    let e9 : Some known.keccak_column_sum-col_sum-3.result ≡ Some known.element-col_sum-9.value = known.element-col_sum-9.is in
+    let e10 : Some known.keccak_column_sum-col_sum-4.result ≡ Some known.element-col_sum-10.value = known.element-col_sum-10.is in
+    cc
+
+-- The loop ends after round 23, and 24 rounds from 0 are the permutation.
+pub keccak_permute_textbook-returns {𝓁} : keccak_permute_textbook-returns-goal {𝓁}
+unfolding permute
+keccak_permute_textbook-returns known =
+    let r24 : known.loop-r.r ≡ 24 = omega (known.loop-r.is-between, known.loop-r-test.is) in
+    known.end-p_state ∙ known.loop-r.invariant.0 ∙ ap (λ n. rounds n 0 known.args.p_state.old) r24
+
+pub keccak_permute_textbook-returns-clause-bits {𝓁} : keccak_permute_textbook-returns-clause-bits-goal {𝓁}
+keccak_permute_textbook-returns-clause-bits known =
+    let r24 : known.loop-r.r ≡ 24 = omega (known.loop-r.is-between, known.loop-r-test.is) in
+    ap to_state known.end-p_state ∙ known.loop-r.invariant.1
+    ∙ ap (λ n. fips_rounds n 0 (to_state known.args.p_state.old)) r24
+
+-- One more round keeps both halves of the invariant.
+pub keccak_permute_textbook-loop-r-preserved {𝓁} : keccak_permute_textbook-loop-r-preserved-goal {𝓁}
+keccak_permute_textbook-loop-r-preserved known =
+    let r = known.loop-r.r in
+    let s0 = known.args.p_state.old in
+    let next : (r + 1) % (2 ^ 64) ≡ suc r = omega (known.loop-r-test.is) in
+    let rr = subst (λ (m : ℕ). (r + 1) % m ≡ suc r) (sym known.wide_words.address_space) next in
+    ( known.keccak_perm_round.ensures.value ∙ ap (λ t. round t r) known.loop-r.invariant.0
+        ∙ sym (rounds-from-zero r s0) ∙ ap (λ n. rounds n 0 s0) (sym rr)
+    , known.keccak_perm_round.ensures.bits ∙ ap (λ A. Rnd A r) known.loop-r.invariant.1
+        ∙ sym (fips-rounds-from-zero r (to_state s0)) ∙ ap (λ n. fips_rounds n 0 (to_state s0)) (sym rr) )
+
+-- The theorem: on the 1600 bits of the state, keccak_permute is FIPS 202's KECCAK-f[1600].
+pub keccak_permute-returns-clause-fips202 {𝓁} : keccak_permute-returns-clause-fips202-goal {𝓁}
+unfolding KECCAK_f KECCAK_p
+keccak_permute-returns-clause-fips202 known =
+    let old = known.args.p_state.old in
+    sym (stateToString-to_state known.args.p_state.new)
+    ∙ ap stateToString known.keccak_permute_textbook.ensures.bits
+    ∙ ap (λ A. stateToString (fips_rounds 24 0 A)) (sym (stringToState-to_bits old))
+
+-- Rattle's facts on a [u64; 25], as the step lemmas take them.
+bounded : (s : List ℕ) → length s ≡ 25 → ((index item : ℕ) → get_elem? s index ≡ some item → item < 2 ^ 64)
+    → (i : ℕ) → i < 25 → code.lane s i < 2 ^ 64
+bounded s hl items i h = items i (code.lane s i) (get_elem?-eq-get_or s 0 (subst (λ n. i < n) (sym hl) h))
+
+-- Each step's code twin, then its lemma: a round is FIPS 202's Rnd on the bits.
+pub keccak_perm_round-returns-clause-bits {𝓁} : keccak_perm_round-returns-clause-bits-goal {𝓁}
+keccak_perm_round-returns-clause-bits known =
+    let s0 = known.args.state.old in
+    let s1 = known.borrow-keccak_theta.new in
+    let s2 = known.borrow-keccak_rho.new in
+    let s3 = known.borrow-keccak_pi.new in
+    let s4 = known.borrow-keccak_chi.new in
+    let r = known.args.rnd in
+    let b0 = bounded s0 known.ranges.state-length known.ranges.state-items in
+    let b1 = bounded s1 known.ranges-returned-state.state-length known.ranges-returned-state.state-items in
+    let b2 = bounded s2 known.ranges-returned-state-2.state-length known.ranges-returned-state-2.state-items in
+    let b3 = bounded s3 known.ranges-returned-state-3.state-length known.ranges-returned-state-3.state-items in
+    let b4 = bounded s4 known.ranges-returned-state-4.state-length known.ranges-returned-state-4.state-items in
+    ap to_state known.keccak_iota.ensures.value
+    ∙ sym (iota-bits s4 known.ranges-returned-state-4.state-length b4 r known.requires)
+    ∙ ap (λ t. ι t r) (
+        ap to_state known.keccak_chi.ensures.value
+        ∙ sym (chi-bits s3 known.ranges-returned-state-3.state-length b3)
+        ∙ ap χ (
+            ap to_state known.keccak_pi.ensures.value
+            ∙ sym (pi-bits s2 known.ranges-returned-state-2.state-length b2)
+            ∙ ap π (
+                ap to_state known.keccak_rho.ensures.value
+                ∙ sym (rho-bits s1 known.ranges-returned-state.state-length b1)
+                ∙ ap ρ (
+                    ap to_state known.keccak_theta.ensures.value
+                    ∙ sym (theta-bits s0 known.ranges.state-length b0)))))

@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.keccak.crate.given use keccak_permute_textbook-given
+from Rattle.keccak.specs.Keccak use rounds, to_state
+from Rattle.fips202.specs.Fips202 use rounds as fips_rounds
+from RattleGenerated.Prelude use ◌≡◌
+
+-- After r rounds, the state is rounds 0 to r - 1 of the state on entry, as lanes and as FIPS 202's bits.
+abbrev pub keccak_permute_textbook {𝓁} : keccak_permute_textbook-given {𝓁, _}
+keccak_permute_textbook = record {
+  loop-r = λ now. (now.p_state.old ≡ rounds now.r 0 now.args.p_state.old)
+    × (to_state now.p_state.old ≡ fips_rounds now.r 0 (to_state now.args.p_state.old));
+}

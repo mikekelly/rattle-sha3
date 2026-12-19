@@ -10,7 +10,6 @@
 
 #![targets("x86_64-linux")]
 
-pub mod keccak;
 pub mod sponge;
 
 pub use sponge::KeccakState;

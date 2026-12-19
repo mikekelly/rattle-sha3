@@ -1,12 +1,14 @@
 pub mod Keccak
 pub mod Bridge
+pub mod Steps
 
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
 from Rattle.core.specs.Lemmas.Auto use with_elements
-from Rattle.sha3.specs.Keccak use round, rounds
+from Rattle.keccak.specs.Keccak use round, rounds
+from Rattle.fips202.specs.Fips202 use Rnd, State, rounds as fips_rounds
 from std.List use List
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
@@ -20,4 +22,14 @@ rounds-snoc (suc n) k s =
 pub rounds-from-zero : (n : ℕ) (s : List ℕ) → rounds (suc n) 0 s ≡ round (rounds n 0 s) n
 rounds-from-zero n s = let e : 0 + n ≡ n = omega in rounds-snoc n 0 s ∙ ap (λ i. round (rounds n 0 s) i) e
 
-pub ruleset default_tactic = (with_elements, rounds-from-zero)
+-- The same of FIPS 202's rounds.
+pub fips-rounds-snoc : (n k : ℕ) (A : State) → fips_rounds (suc n) k A ≡ Rnd (fips_rounds n k A) (k + n)
+fips-rounds-snoc zero k A = let e : k ≡ k + 0 = omega in ap (λ i. Rnd A i) e
+fips-rounds-snoc (suc n) k A =
+    let e : suc k + n ≡ k + suc n = omega in
+    fips-rounds-snoc n (suc k) (Rnd A k) ∙ ap (λ i. Rnd (fips_rounds n (suc k) (Rnd A k)) i) e
+
+pub fips-rounds-from-zero : (n : ℕ) (A : State) → fips_rounds (suc n) 0 A ≡ Rnd (fips_rounds n 0 A) n
+fips-rounds-from-zero n A = let e : 0 + n ≡ n = omega in fips-rounds-snoc n 0 A ∙ ap (λ i. Rnd (fips_rounds n 0 A) i) e
+
+pub ruleset default_tactic = (with_elements, rounds-from-zero, fips-rounds-from-zero)

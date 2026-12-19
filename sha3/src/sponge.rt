@@ -7,7 +7,7 @@
 //! SymCrypt's `debug_assert!`s are `requires` clauses here, which each caller proves, and
 //! its iterator over `chunks_exact` is a loop over indices.
 
-use crate::keccak::{keccak_permute, Keccak1600};
+use keccak::{keccak_permute, Keccak1600};
 
 const U64_NUM_BYTES: usize = 8;
 

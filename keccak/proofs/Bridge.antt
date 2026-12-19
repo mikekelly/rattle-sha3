@@ -13,8 +13,11 @@ from std.Bool use Bool, beq, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], map, map-map, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
-from Rattle.fips202.specs.Fips202 use bit, bits_and, bits_not, bits_xor, indices, of_fn, rotate_left, xor_bit
-from Rattle.sha3.specs.Keccak use lane_bits, not64, rotl
+from Rattle.fips202.specs.Fips202 use
+    State, bit, bits_and, bits_not, bits_xor, indices, lane, of_fn, of_xy, rotate_left, stateToString,
+    stringToState, xor_bit
+use Rattle.keccak.specs.Keccak as code
+from Rattle.keccak.specs.Keccak use lane_bits, not64, rotl, to_bits, to_state
 
 -- Lists made by of_fn.
 
@@ -134,3 +137,47 @@ rotate_left-zero a =
         of_fn-ext 64 g (λ z. test_bit a z) (λ i r. bit-lane_bits a ((i + 64 - 0 % 64) % 64) omega ∙ ap (test_bit a) (omega))
         ∙ sym (lane_bits-def a) in
     sym (ap (λ n. cond (eqb n 0) (lane_bits a) (of_fn n (λ i. bit (lane_bits a) ((i + n - 0 % n) % n)))) (sym (length-lane_bits a))) ∙ back
+
+-- States. A list of 25 lanes, as the twin's A[x][y], with lane 5y + x at (x, y).
+
+
+pub to_bits-def : (s : List ℕ) → to_bits s ≡ of_fn 1600 (λ i. test_bit (code.lane s (i / 64)) (i % 64))
+unfolding to_bits
+to_bits-def s = refl
+
+pub lane-of_xy : (f : ℕ → ℕ → List Bool) (x y : ℕ) → x < 5 → y < 5 → lane (of_xy f) x y ≡ f x y
+lane-of_xy f x y p q =
+    ap (λ l. get_or l y []) (get_or-of_fn 5 (λ x. of_fn 5 (λ y. f x y)) x [] p)
+    ∙ get_or-of_fn 5 (λ y. f x y) y [] q
+
+pub of_xy-ext : (f g : ℕ → ℕ → List Bool) → ((x y : ℕ) → x < 5 → y < 5 → f x y ≡ g x y) → of_xy f ≡ of_xy g
+of_xy-ext f g h =
+    of_fn-ext 5 (λ x. of_fn 5 (λ y. f x y)) (λ x. of_fn 5 (λ y. g x y))
+      (λ x p. of_fn-ext 5 (λ y. f x y) (λ y. g x y) (λ y q. h x y p q))
+
+-- §3.1.2: the state that a string of lanes stands for.
+pub stringToState-to_bits : (s : List ℕ) → stringToState (to_bits s) ≡ to_state s
+unfolding to_bits
+stringToState-to_bits s =
+    of_xy-ext _ _ (λ x y p q.
+      of_fn-ext 64 _ (λ z. test_bit (code.lane s (5 * y + x)) z) (λ z r.
+        let i : 64 * (5 * y + x) + z < 1600 = omega in
+        let d : (64 * (5 * y + x) + z) / 64 ≡ 5 * y + x = omega in
+        let m : (64 * (5 * y + x) + z) % 64 ≡ z = omega in
+        ap (λ S. bit S (64 * (5 * y + x) + z)) (to_bits-def s)
+        ∙ get_or-of_fn 1600 (λ i. test_bit (code.lane s (i / 64)) (i % 64)) (64 * (5 * y + x) + z) false i
+        ∙ ap₂ (λ l b. test_bit (code.lane s l) b) d m)
+      ∙ sym (lane_bits-def (code.lane s (5 * y + x))))
+
+-- §3.1.3: and back.
+pub stateToString-to_state : (s : List ℕ) → stateToString (to_state s) ≡ to_bits s
+stateToString-to_state s =
+    of_fn-ext 1600 _ (λ i. test_bit (code.lane s (i / 64)) (i % 64)) (λ i r.
+      let ln : i / 64 < 25 = omega in
+      let x : i / 64 % 5 < 5 = omega in
+      let y : i / 64 / 5 < 5 = omega in
+      let back : 5 * (i / 64 / 5) + i / 64 % 5 ≡ i / 64 = omega in
+      ap (λ l. bit l (i % 64)) (lane-of_xy (λ x y. lane_bits (code.lane s (5 * y + x))) (i / 64 % 5) (i / 64 / 5) x y)
+      ∙ bit-lane_bits (code.lane s (5 * (i / 64 / 5) + i / 64 % 5)) (i % 64) omega
+      ∙ ap (λ l. test_bit (code.lane s l) (i % 64)) back)
+    ∙ sym (to_bits-def s)
