@@ -18,7 +18,8 @@ The verdicts here come from a community build: `bin/rattle` from
 
 One person published it, not from CI. Rattle's bootstrap is reproducible: stages 4 and 5 must
 match byte for byte. So a build from source with
-`./bootstrap.sh` should give the same hash. A build is running on this host to check that.
+`./bootstrap.sh` should give the same hash. A build is running on this host to check that, with the scripts in
+`tools/rattle-bootstrap/`; its log is `../rattle/logs/bootstrap-finish.log`.
 **Until the hashes match, treat these verdicts as provisional.** Re-run the build with the
 locally bootstrapped compiler to confirm them.
 

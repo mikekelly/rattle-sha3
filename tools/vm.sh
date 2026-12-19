@@ -11,6 +11,14 @@ set -euo pipefail
 vm=${RATTLE_VM:-rattle-vm}
 root=$(cd "$(dirname "$0")/.." && pwd)
 
+# The VM is stopped when idle, to free the shared host's memory.
+if ! lxc info "$vm" | grep -q "^Status: RUNNING"; then
+  lxc start "$vm"
+  for _ in $(seq 60); do lxc exec "$vm" -- true 2>/dev/null && break; sleep 2; done
+  qemu=$(pgrep -f "qemu-system-x86_64.*-name $vm" | head -1)
+  [ -z "$qemu" ] || for t in /proc/$qemu/task/*; do sudo -n renice -n 19 -p "${t##*/}" >/dev/null 2>&1 || true; done
+fi
+
 tar -C "$root" --exclude=.git --exclude=user.bazelrc --exclude='./bazel-*' -cf - . |
   lxc exec "$vm" --user 1000 --group 1000 --env HOME=/home/ubuntu -- bash -c '
     set -e

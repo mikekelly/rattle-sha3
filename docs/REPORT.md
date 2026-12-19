@@ -33,7 +33,7 @@ proof check took 1 to 10 seconds, in the sandbox described in [TOOLCHAIN.md](TOO
 | Proofs, Keccak code twin | 5 min (to 20:58) | The step functions against a lane-level twin that mirrors the code. The default tactic proves most of them. |
 | Proofs, Keccak against FIPS 202 | 11 min (to 21:09) | Lane-to-bit lemmas, a lemma per step over 25 symbolic lanes, the round, and the 24-round loop. Four planted bugs each fail the build. |
 | Proofs, sponge total | 4 min (to 21:13) | Type invariants, `requires` in place of `debug_assert!`, loop invariants and measures. Four planted bugs each fail the build. |
-| Docs | 21:13 to 21:30 | This report, the review, the porting notes |
+| Docs | 21:13 to 21:17 | This report, the review, the porting notes |
 
 Treat these times as the agent's throughput on the easy half of the job, not a forecast for a
 person. They exclude the sponge's functional proof, the hard half.
@@ -66,7 +66,7 @@ made it short:
 In order of cost:
 
 1. **No compiler release.** This cost the most time. The only official route is a four-to-six
-   hour bootstrap; ours is still running after more than an hour. The pilot used a community
+   hour bootstrap; ours was still in stage 1 of 5 after an hour. The pilot used a community
    build in a sandbox, so its verdicts are provisional until the hashes match
    ([TOOLCHAIN.md](TOOLCHAIN.md)).
 2. **Type invariants against transient states.** SymCrypt's `append_byte` takes `&mut self` and
