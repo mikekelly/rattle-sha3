@@ -1,0 +1,119 @@
+-- Keccak-f[1600] on 25 lanes, step by step as src/keccak.rt computes it: the "code twin".
+-- Lane W(5y + x) is the lane at (x, y). A lane is a number below 2^64. Nothing here needs
+-- to be trusted: lemmas/ prove that `permute` is FIPS 202's KECCAK-f, through `to_bits`.
+
+from Prim.Native.Nat use bit_and, bit_xor, suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌^◌
+from native.List use get_or, set
+from std.List use List, [], ◌∷◌
+from Rattle.core.specs.Numbers.Bits use rotate_left
+
+abbrev pub lane : List ℕ → ℕ → ℕ
+lane s i = get_or s i 0
+
+abbrev pub rotl : ℕ → ℕ → ℕ
+rotl v k = rotate_left 64 v k
+
+abbrev pub not64 : ℕ → ℕ
+not64 v = 2 ^ 64 - 1 - v
+
+abbrev pub RHO_K : List ℕ
+RHO_K = [ 0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14 ]
+
+abbrev pub IOTA_K : List ℕ
+IOTA_K = [
+    0x0000000000000001, 0x0000000000008082, 0x800000000000808a, 0x8000000080008000,
+    0x000000000000808b, 0x0000000080000001, 0x8000000080008081, 0x8000000000008009,
+    0x000000000000008a, 0x0000000000000088, 0x0000000080008009, 0x000000008000000a,
+    0x000000008000808b, 0x800000000000008b, 0x8000000000008089, 0x8000000000008003,
+    0x8000000000008002, 0x8000000000000080, 0x000000000000800a, 0x800000008000000a,
+    0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008 ]
+
+abbrev pub column_sum : List ℕ → ℕ → ℕ
+column_sum s c = bit_xor (bit_xor (bit_xor (bit_xor (lane s (0 + c)) (lane s (5 + c))) (lane s (10 + c))) (lane s (15 + c))) (lane s (20 + c))
+
+abbrev pub xor_at : List ℕ → ℕ → ℕ → List ℕ
+xor_at s i w = set s i (bit_xor (lane s i) w)
+
+abbrev pub column_update : List ℕ → ℕ → ℕ → List ℕ
+column_update s c w = xor_at (xor_at (xor_at (xor_at (xor_at s (0 + c) w) (5 + c) w) (10 + c) w) (15 + c) w) (20 + c) w
+
+abbrev pub theta : List ℕ → List ℕ
+theta s =
+    let c0 = column_sum s 0 in
+    let c1 = column_sum s 1 in
+    let c2 = column_sum s 2 in
+    let c3 = column_sum s 3 in
+    let c4 = column_sum s 4 in
+    let s = column_update s 0 (bit_xor c4 (rotl c1 1)) in
+    let s = column_update s 1 (bit_xor c0 (rotl c2 1)) in
+    let s = column_update s 2 (bit_xor c1 (rotl c3 1)) in
+    let s = column_update s 3 (bit_xor c2 (rotl c4 1)) in
+    column_update s 4 (bit_xor c3 (rotl c0 1))
+
+abbrev pub rot_at : List ℕ → ℕ → List ℕ
+rot_at s i = set s i (rotl (lane s i) (get_or RHO_K i 0))
+
+abbrev pub rho_row : List ℕ → ℕ → List ℕ
+rho_row s r = rot_at (rot_at (rot_at (rot_at (rot_at s (5 * r + 0)) (5 * r + 1)) (5 * r + 2)) (5 * r + 3)) (5 * r + 4)
+
+abbrev pub rho_row0 : List ℕ → List ℕ
+rho_row0 s = rot_at (rot_at (rot_at (rot_at s 1) 2) 3) 4
+
+abbrev pub rho : List ℕ → List ℕ
+rho s = rho_row (rho_row (rho_row (rho_row (rho_row0 s) 1) 2) 3) 4
+
+-- π, as the code's chain of assignments: lane 6 to 1, 9 to 6, …, and the first lane 1 to 10.
+abbrev pub pi : List ℕ → List ℕ
+pi s =
+    let t = lane s 1 in
+    let s = set s 1 (lane s 6) in
+    let s = set s 6 (lane s 9) in
+    let s = set s 9 (lane s 22) in
+    let s = set s 22 (lane s 14) in
+    let s = set s 14 (lane s 20) in
+    let s = set s 20 (lane s 2) in
+    let s = set s 2 (lane s 12) in
+    let s = set s 12 (lane s 13) in
+    let s = set s 13 (lane s 19) in
+    let s = set s 19 (lane s 23) in
+    let s = set s 23 (lane s 15) in
+    let s = set s 15 (lane s 4) in
+    let s = set s 4 (lane s 24) in
+    let s = set s 24 (lane s 21) in
+    let s = set s 21 (lane s 8) in
+    let s = set s 8 (lane s 16) in
+    let s = set s 16 (lane s 5) in
+    let s = set s 5 (lane s 3) in
+    let s = set s 3 (lane s 18) in
+    let s = set s 18 (lane s 17) in
+    let s = set s 17 (lane s 11) in
+    let s = set s 11 (lane s 7) in
+    let s = set s 7 (lane s 10) in
+    set s 10 t
+
+-- χ on row r, as the code computes it: two lanes first, then three in place, then the two.
+abbrev pub chi_row : List ℕ → ℕ → List ℕ
+chi_row s r =
+    let t1 = bit_xor (lane s (5 * r + 0)) (bit_and (not64 (lane s (5 * r + 1))) (lane s (5 * r + 2))) in
+    let t2 = bit_xor (lane s (5 * r + 1)) (bit_and (not64 (lane s (5 * r + 2))) (lane s (5 * r + 3))) in
+    let s = xor_at s (5 * r + 2) (bit_and (not64 (lane s (5 * r + 3))) (lane s (5 * r + 4))) in
+    let s = xor_at s (5 * r + 3) (bit_and (not64 (lane s (5 * r + 4))) (lane s (5 * r + 0))) in
+    let s = xor_at s (5 * r + 4) (bit_and (not64 (lane s (5 * r + 0))) (lane s (5 * r + 1))) in
+    set (set s (5 * r + 0) t1) (5 * r + 1) t2
+
+abbrev pub chi : List ℕ → List ℕ
+chi s = chi_row (chi_row (chi_row (chi_row (chi_row s 0) 1) 2) 3) 4
+
+abbrev pub iota : List ℕ → ℕ → List ℕ
+iota s r = xor_at s 0 (get_or IOTA_K r 0)
+
+abbrev pub round : List ℕ → ℕ → List ℕ
+round s r = iota (chi (pi (rho (theta s)))) r
+
+-- Rounds r, r + 1, …, r + n - 1.
+abbrev pub rounds : ℕ → ℕ → List ℕ → List ℕ
+rounds zero r s = s
+rounds (suc n) r s = rounds n (suc r) (round s r)
+
+unfoldable pub permute : List ℕ → List ℕ
+permute s = rounds 24 0 s

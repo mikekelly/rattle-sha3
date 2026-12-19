@@ -1,0 +1,22 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Keccak ⦃this_target : ThisTarget⦄ where
+
+from Rattle.sha3.crate.needs use keccak-keccak_permute_textbook-returns-goal, keccak-keccak_theta-returns-goal
+from Rattle.sha3.specs.Keccak use column_sum, permute, theta
+from RattleGenerated.Prelude use Some, ◌≡◌
+from native.List use replicate
+
+pub keccak-keccak_theta-returns {𝓁} : keccak-keccak_theta-returns-goal {𝓁}
+unfolding replicate
+keccak-keccak_theta-returns known =
+    let e6 : Some known.keccak_column_sum-col_sum-5.result ≡ Some known.element-col_sum-6.value = known.element-col_sum-6.is in
+    let e7 : Some known.keccak_column_sum-col_sum-2.result ≡ Some known.element-col_sum-7.value = known.element-col_sum-7.is in
+    let e8 : Some known.keccak_column_sum-col_sum.result ≡ Some known.element-col_sum-8.value = known.element-col_sum-8.is in
+    let e9 : Some known.keccak_column_sum-col_sum-3.result ≡ Some known.element-col_sum-9.value = known.element-col_sum-9.is in
+    let e10 : Some known.keccak_column_sum-col_sum-4.result ≡ Some known.element-col_sum-10.value = known.element-col_sum-10.is in
+    cc
+
+-- The loop ends after round 23, and 24 rounds from 0 are the permutation.
+pub keccak-keccak_permute_textbook-returns {𝓁} : keccak-keccak_permute_textbook-returns-goal {𝓁}
+unfolding permute
+keccak-keccak_permute_textbook-returns known = grind

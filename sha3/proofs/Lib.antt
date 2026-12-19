@@ -1,0 +1,22 @@
+pub mod Keccak
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.sha3.specs.Keccak use round, rounds
+from std.List use List
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- One more round at the end: rounds k, …, k + n.
+pub rounds-snoc : (n k : ℕ) (s : List ℕ) → rounds (suc n) k s ≡ round (rounds n k s) (k + n)
+rounds-snoc zero k s = let e : k ≡ k + 0 = omega in ap (λ i. round s i) e
+rounds-snoc (suc n) k s =
+    let e : suc k + n ≡ k + suc n = omega in
+    rounds-snoc n (suc k) (round s k) ∙ ap (λ i. round (rounds n (suc k) (round s k)) i) e
+
+pub rounds-from-zero : (n : ℕ) (s : List ℕ) → rounds (suc n) 0 s ≡ round (rounds n 0 s) n
+rounds-from-zero n s = let e : 0 + n ≡ n = omega in rounds-snoc n 0 s ∙ ap (λ i. round (rounds n 0 s) i) e
+
+pub ruleset default_tactic = (with_elements, rounds-from-zero)
