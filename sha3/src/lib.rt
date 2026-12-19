@@ -1,0 +1,6 @@
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn rotl(x: u64, n: u32) -> u64 {
+    x.rotate_left(n)
+}
