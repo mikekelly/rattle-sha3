@@ -3,11 +3,14 @@
 ## The compiler
 
 Anthropic publishes no Rattle binaries. The repository has no releases or tags, and its
-`BUILD.bazel` mentions a download that doesn't exist. Building from source
-(`rattle/bootstrap.sh`) takes four to six hours on 12 cores, and longer on a shared host.
+`BUILD.bazel` mentions a download that doesn't exist. Rattle's README says building from source
+(`rattle/bootstrap.sh`) takes four to six hours on 12 cores. Here it took 2 hours 12 minutes on
+8 cores at the lowest priority.
 
-The verdicts here come from a community build: `bin/rattle` from
-[mikamika06/rattleup](https://github.com/mikamika06/rattleup), release `rattle-3237c1496`.
+The proofs were checked with a community build: `bin/rattle` from
+[mikamika06/rattleup](https://github.com/mikamika06/rattleup), release `rattle-3237c1496`. A
+build from source on this host then produced a byte-identical compiler, so the proof results are
+those of Rattle's own source.
 
 | | |
 |---|---|
@@ -16,12 +19,20 @@ The verdicts here come from a community build: `bin/rattle` from
 | `bin/rattle` | SHA-256 `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0`, which matched the published value |
 | Used | `bin/rattle` only, as `../rattle/rattle/build/rattle`. Not the archive's stored proof results, which Rattle's README warns against trusting. The standard library's proofs were checked again here. |
 
-One person published it, not from CI. Rattle's bootstrap is reproducible: stages 4 and 5 must
-match byte for byte. So a build from source with
-`./bootstrap.sh` should give the same hash. A build is running on this host to check that, with the scripts in
-`tools/rattle-bootstrap/`; its log is `../rattle/logs/bootstrap-finish.log`.
-**Until the hashes match, treat these verdicts as provisional.** Re-run the build with the
-locally bootstrapped compiler to confirm them.
+One person published it, not from CI. So it was checked against a build from source.
+
+- **Reproducible build.** Rattle's bootstrap is designed to be reproducible: stages 4 and 5 must
+  match byte for byte. Here, the scripts in `tools/rattle-bootstrap/` ran `bootstrap.sh`'s steps.
+  - Stage 0 started at 20:10 on 19 December 2026, beginning with AnTT built by `cargo`, and no
+    Rattle binary.
+  - Stages 4 and 5 were equal at 22:22.
+- **Same hash.** The result is `../rattle/rattle/build/rattle`, SHA-256
+  `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0`, the same as the community
+  `bin/rattle`. The log is `../rattle/logs/bootstrap-finish.log`.
+- **Nothing to re-run.** The binary is the same file, so re-running the proofs with it would give
+  the same results.
+- **The sandbox is now optional.** `../rattle/rattle/build/rattle` is the source-built compiler,
+  so builds can also run on the host. The VM below is still how the results here were produced.
 
 AnTT for the twin's KATs (`fips202/kats`) was built from source here, by stage 0 of that
 bootstrap (`../rattle/rattle/build/cargo/release/antt`).

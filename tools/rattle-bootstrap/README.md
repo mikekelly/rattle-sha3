@@ -11,3 +11,6 @@ Copies of Rattle's `bootstrap.sh` (Apache-2.0, Anthropic), split in two. Put the
 On ultrapwnbox they ran as:
 
     JOBS=6 CARGO_BUILD_JOBS=8 nice -n 19 ionice -c3 taskset -c 24-31 bash ./bootstrap-dev.sh
+
+and then `bootstrap-finish.sh` with the same prefix. Together they took 2 hours 12 minutes, and
+the stage 5 compiler's SHA-256 matched the community build's.

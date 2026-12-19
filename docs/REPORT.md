@@ -65,10 +65,10 @@ made it short:
 
 In order of cost:
 
-1. **No compiler release.** This cost the most time. The only official route is a four-to-six
-   hour bootstrap; ours was still in stage 1 of 5 after an hour. The pilot used a community
-   build in a sandbox, so its verdicts are provisional until the hashes match
-   ([TOOLCHAIN.md](TOOLCHAIN.md)).
+1. **No compiler release.** This cost the most time. The only official route is to build from
+   source, which took 2 hours 12 minutes here on 8 cores at the lowest priority. The pilot
+   checked its proofs with a community build in a sandbox while that ran. The source build then
+   produced a byte-identical compiler, so the results stand ([TOOLCHAIN.md](TOOLCHAIN.md)).
 2. **Type invariants against transient states.** SymCrypt's `append_byte` takes `&mut self` and
    can leave the index equal to the rate until its caller permutes. A Rattle type invariant must
    hold whenever a `&mut self` method returns, so the helper had to take fields instead. This was
@@ -128,8 +128,9 @@ Against, or not yet known:
   computation helped most.
 - **Rattle makes no timing claims.** ML-KEM's decapsulation must be constant time, so
   side-channel resistance would rest on coding style and review, as SymCrypt's does.
-- **Rattle is an unmaintained preview** with a community-built compiler here. Pin the commit,
-  and confirm the compiler's hash before relying on any verdict.
+- **Rattle is an unmaintained preview with no binary release.** Pin the commit, and either
+  build the compiler from source (about 2 hours here) or check a downloaded build's hash
+  against one built from source.
 - **ML-KEM's larger functions** will meet AnTT's per-declaration step limit sooner, so plan to
   split them, as `large.md` advises.
 

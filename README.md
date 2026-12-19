@@ -75,8 +75,9 @@ at the end of `keccak/specs/Keccak.antt`. Nothing else in `specs/` or `proofs/` 
 since AnTT checks it. Beyond that, the claims rest on Rattle's
 [trusted base](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md),
 which includes its front end, AnTT, and a model of x86 and Linux. Rattle makes no claims about
-timing, so nothing here says that the code runs in constant time. The compiler used for these
-verdicts is a community build: see [docs/TOOLCHAIN.md](docs/TOOLCHAIN.md).
+timing, so nothing here says that the code runs in constant time. The proofs were checked with
+a community build of the compiler. It is byte-identical to one built from Rattle's source here
+(see [docs/TOOLCHAIN.md](docs/TOOLCHAIN.md)).
 
 ## Licences
 
