@@ -1,3 +1,10 @@
 load("@rattle//bazel:rules.bzl", "rattle_library")
 
-rattle_library(name = "sha3", deps = ["@rattle//library/std"])
+rattle_library(
+    name = "sha3",
+    deps = [
+        "//fips202",
+        "@rattle//library/std",
+    ],
+    visibility = ["//visibility:public"],
+)

@@ -1,6 +1,72 @@
+// Ported from SymCrypt, SymCRust/src/sha3/{sha3_variants,shake_variants}.rs
+// (feature/verifiedcrypto, c2e575a). Copyright (c) Microsoft Corporation. Licensed under the
+// MIT license. Modified for Rattle, 2026-12-19: see docs/PORTING.md.
+
+//! SHA-3 and SHAKE (FIPS 202), ported from SymCrypt's portable Rust.
+//!
+//! SymCrypt picks a variant through traits with associated constants and const generics.
+//! Here each variant is a constructor of `KeccakState` with its rate and padding byte, and
+//! the one-shot functions follow `OneShotSha3::hash` and `OneShotShake::xof`.
+
 #![targets("x86_64-linux")]
 
-#[total]
-pub fn rotl(x: u64, n: u32) -> u64 {
-    x.rotate_left(n)
+pub mod keccak;
+pub mod sponge;
+
+pub use sponge::KeccakState;
+
+pub const SHA3_PADDING_VALUE: u8 = 0x06;
+pub const SHAKE_PADDING_VALUE: u8 = 0x1f;
+
+// Rates (BLOCK_SIZE) and digest sizes (RESULT_SIZE) of the variants.
+pub const SHA3_224_BLOCK_SIZE: u32 = 144;
+pub const SHA3_256_BLOCK_SIZE: u32 = 136;
+pub const SHA3_384_BLOCK_SIZE: u32 = 104;
+pub const SHA3_512_BLOCK_SIZE: u32 = 72;
+pub const SHAKE128_BLOCK_SIZE: u32 = 168;
+pub const SHAKE256_BLOCK_SIZE: u32 = 136;
+
+impl KeccakState {
+    pub fn sha3_224() -> KeccakState { KeccakState::new(SHA3_224_BLOCK_SIZE, SHA3_PADDING_VALUE) }
+    pub fn sha3_256() -> KeccakState { KeccakState::new(SHA3_256_BLOCK_SIZE, SHA3_PADDING_VALUE) }
+    pub fn sha3_384() -> KeccakState { KeccakState::new(SHA3_384_BLOCK_SIZE, SHA3_PADDING_VALUE) }
+    pub fn sha3_512() -> KeccakState { KeccakState::new(SHA3_512_BLOCK_SIZE, SHA3_PADDING_VALUE) }
+    pub fn shake128() -> KeccakState { KeccakState::new(SHAKE128_BLOCK_SIZE, SHAKE_PADDING_VALUE) }
+    pub fn shake256() -> KeccakState { KeccakState::new(SHAKE256_BLOCK_SIZE, SHAKE_PADDING_VALUE) }
+}
+
+pub fn sha3_224(data: &[u8], result: &mut [u8; 28]) {
+    let mut state = KeccakState::sha3_224();
+    state.append(data);
+    state.extract(result, true);
+}
+
+pub fn sha3_256(data: &[u8], result: &mut [u8; 32]) {
+    let mut state = KeccakState::sha3_256();
+    state.append(data);
+    state.extract(result, true);
+}
+
+pub fn sha3_384(data: &[u8], result: &mut [u8; 48]) {
+    let mut state = KeccakState::sha3_384();
+    state.append(data);
+    state.extract(result, true);
+}
+
+pub fn sha3_512(data: &[u8], result: &mut [u8; 64]) {
+    let mut state = KeccakState::sha3_512();
+    state.append(data);
+    state.extract(result, true);
+}
+
+pub fn shake128(data: &[u8], result: &mut [u8]) {
+    let mut state = KeccakState::shake128();
+    state.append(data);
+    state.extract(result, true);
+}
+
+pub fn shake256(data: &[u8], result: &mut [u8]) {
+    let mut state = KeccakState::shake256();
+    state.append(data);
+    state.extract(result, true);
 }

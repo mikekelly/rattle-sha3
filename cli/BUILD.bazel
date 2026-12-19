@@ -1,0 +1,14 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# A test driver, not part of what is proved: reads requests on stdin and prints digests.
+# Built without proofs and at O3, as references/large.md suggests for testing.
+rattle_binary(
+    name = "sha3cli",
+    deps = [
+        "//sha3",
+        "@rattle//library/std",
+    ],
+    o3 = True,
+    proved = False,
+    whole_program = True,
+)
