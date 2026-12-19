@@ -9,6 +9,7 @@
 //! the one-shot functions follow `OneShotSha3::hash` and `OneShotShake::xof`.
 
 #![targets("x86_64-linux")]
+#![total]
 
 pub mod sponge;
 

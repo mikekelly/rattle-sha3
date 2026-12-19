@@ -1,0 +1,78 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.sha3.crate.given use
+    sponge-impl-KeccakState-append-given, sponge-impl-KeccakState-append_bytes-given,
+    sponge-impl-KeccakState-append_lanes-given, sponge-impl-KeccakState-extract-given,
+    sponge-impl-KeccakState-extract_lanes-given, sponge-store_lane-given, sponge-wipe-given
+from RattleGenerated.Prelude use false, length, true, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+
+abbrev pub sponge-wipe {𝓁} : sponge-wipe-given {𝓁, _}
+sponge-wipe = record {
+  loop-i = λ now. now.i ≤ 25;
+  loop-i-measure = λ now. 25 - now.i;
+}
+
+abbrev pub sponge-store_lane {𝓁} : sponge-store_lane-given {𝓁, _}
+sponge-store_lane = record {
+  loop-j = λ now. (now.j ≤ 8) × (length now.output.old ≡ length now.args.output.old);
+  loop-j-measure = λ now. 8 - now.j;
+}
+
+-- The bytes go into the lanes from the index on, and stay below the rate.
+abbrev pub sponge-impl-KeccakState-append_bytes {𝓁} : sponge-impl-KeccakState-append_bytes-given {𝓁, _}
+sponge-impl-KeccakState-append_bytes = record {
+  loop-i = λ now. now.i ≤ length now.args.buffer.now;
+  loop-i-measure = λ now. length now.args.buffer - now.i;
+}
+
+-- Lane i of the state is at byte 8i, and a full block is permuted at once.
+abbrev pub sponge-impl-KeccakState-append_lanes {𝓁} : sponge-impl-KeccakState-append_lanes-given {𝓁, _}
+sponge-impl-KeccakState-append_lanes = record {
+  loop-chunk = λ now.
+      (now.chunk ≤ now.args.lane_count)
+    × (now.lane_index * 8 ≡ now.self.old.state_index)
+    × (now.self.old.state_index < now.self.old.input_block_size)
+    × (now.self.old.input_block_size ≡ now.args.self.old.input_block_size)
+    × (now.self.old.squeeze_mode ≡ false);
+  loop-chunk-measure = λ now. now.args.lane_count - now.chunk;
+}
+
+abbrev pub sponge-impl-KeccakState-extract_lanes {𝓁} : sponge-impl-KeccakState-extract_lanes-given {𝓁, _}
+sponge-impl-KeccakState-extract_lanes = record {
+  loop-i = λ now.
+      (now.i ≤ now.args.lane_count)
+    × (now.lane_index * 8 ≡ now.self.old.state_index)
+    × (now.self.old.state_index ≤ now.self.old.input_block_size)
+    × (now.self.old.input_block_size ≡ now.args.self.old.input_block_size)
+    × (now.self.old.squeeze_mode ≡ true)
+    × (length now.output.old ≡ length now.args.output.old);
+  loop-i-measure = λ now. now.args.lane_count - now.i;
+}
+
+-- Every byte of the input is either taken or left, and absorbing never fills the block.
+abbrev pub sponge-impl-KeccakState-append {𝓁} : sponge-impl-KeccakState-append-given {𝓁, _}
+sponge-impl-KeccakState-append = record {
+  loop-rem_data_len = λ now.
+      (now.data_index + now.rem_data_len ≡ length now.args.data.now)
+    × (now.self.old.state_index ≤ now.self.old.input_block_size)
+    × (now.self.old.squeeze_mode ≡ false);
+  loop-rem_data_len-measure = λ now. now.rem_data_len;
+}
+
+-- Every byte of the output is either written or left, and squeezing stays within the rate.
+abbrev pub sponge-impl-KeccakState-extract {𝓁} : sponge-impl-KeccakState-extract-given {𝓁, _}
+sponge-impl-KeccakState-extract = record {
+  loop-rem_result_len = λ now.
+      (now.result_index + now.rem_result_len ≡ length now.result.old)
+    × (length now.result.old ≡ length now.args.result.old)
+    × (now.self.old.state_index ≤ now.self.old.input_block_size)
+    × (now.self.old.squeeze_mode ≡ true);
+  loop-rem_result_len-measure = λ now. now.rem_result_len;
+  loop-rem_result_len-2 = λ now.
+      (now.result_index + now.rem_result_len ≡ length now.result.old)
+    × (length now.result.old ≡ length now.args.result.old)
+    × (now.self.old.state_index ≤ now.self.old.input_block_size)
+    × (now.self.old.squeeze_mode ≡ true);
+  loop-rem_result_len-2-measure = λ now. now.rem_result_len;
+}

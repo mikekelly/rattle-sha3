@@ -4,8 +4,12 @@
 
 //! The sponge as a stream: `append` absorbs bytes, `extract` pads once and then squeezes.
 //!
-//! SymCrypt's `debug_assert!`s are `requires` clauses here, which each caller proves, and
-//! its iterator over `chunks_exact` is a loop over indices.
+//! What SymCrypt's `debug_assert!`s check at run time, this states and proves: two ghost
+//! fields are invariants of every `KeccakState`, and the private steps `requires` the rest.
+//! `append_byte` and `extract_byte` take the two fields that they change, rather than
+//! `&mut self`, because in the middle of `append` the index may reach the rate for a moment,
+//! which the invariant rules out at the end of each method. Its iterator over
+//! `chunks_exact` is a loop over indices.
 
 use keccak::{keccak_permute, Keccak1600};
 
@@ -20,6 +24,10 @@ pub struct KeccakState {
     state_index: u32,
     padding_value: u8,
     squeeze_mode: bool,
+    /// The rate is a whole number of lanes, and leaves some capacity.
+    ghost rate: { (0 < input_block_size) × (input_block_size < 200) × (input_block_size % 8 ≡ 0) },
+    /// Absorbing permutes as soon as a block is full; squeezing permutes only when it needs more.
+    ghost index: { (state_index ≤ input_block_size) × (squeeze_mode ≡ false → state_index < input_block_size) },
 }
 
 impl Drop for KeccakState {
@@ -38,7 +46,9 @@ fn wipe(state: &mut Keccak1600) {
 
 /// The lane of 8 bytes at `offset`, little-endian, as `u64::from_le_bytes`.
 #[inline(always)]
-fn load_lane(data: &[u8], offset: usize) -> u64 {
+fn load_lane(data: &[u8], offset: usize) -> u64
+    requires { offset + 8 ≤ length data.now }
+{
     u64::from_le_bytes([
         data[offset], data[offset + 1], data[offset + 2], data[offset + 3],
         data[offset + 4], data[offset + 5], data[offset + 6], data[offset + 7],
@@ -47,18 +57,45 @@ fn load_lane(data: &[u8], offset: usize) -> u64 {
 
 /// Writes `lane` to the 8 bytes at `offset`, little-endian, as `copy_from_slice(&lane.to_le_bytes())`.
 #[inline(always)]
-fn store_lane(result: &mut [u8], offset: usize, lane: u64) {
+fn store_lane(output: &mut [u8], offset: usize, lane: u64)
+    requires { offset + 8 ≤ length output.old }
+{
     let bytes = lane.to_le_bytes();
     let mut j = 0;
     while j < 8 {
-        result[offset + j] = bytes[j];
+        output[offset + j] = bytes[j];
         j += 1;
     }
 }
 
+/// SymCrypt's `append_byte`, on the two fields that it changes.
+#[inline(always)]
+fn append_byte(state: &mut Keccak1600, state_index: &mut u32, val: u8)
+    requires { state_index.old < 200 }
+    ensures { state_index.new ≡ state_index.old + 1 }
+{
+    let index = *state_index as usize;
+    state[index / U64_NUM_BYTES] ^= (val as u64) << (8 * (index % 8));
+    *state_index += 1;
+}
+
+/// SymCrypt's `extract_byte`, on the field that it changes.
+#[inline(always)]
+fn extract_byte(state: &Keccak1600, state_index: &mut u32) -> u8
+    requires { state_index.old < 200 }
+    ensures { state_index.new ≡ state_index.old + 1 }
+{
+    let index = *state_index as usize;
+    let ret: u8 = ((state[index / U64_NUM_BYTES] >> (8 * (index % 8))) & 0xff) as u8;
+    *state_index += 1;
+    ret
+}
+
 impl KeccakState {
     /// Rust's `KeccakState::default()` followed by `init`.
-    pub fn new(input_block_size: u32, padding_value: u8) -> KeccakState {
+    pub fn new(input_block_size: u32, padding_value: u8) -> KeccakState
+        requires { (0 < input_block_size) × (input_block_size < 200) × (input_block_size % 8 ≡ 0) }
+    {
         KeccakState {
             state: [0; 25],
             input_block_size,
@@ -70,37 +107,34 @@ impl KeccakState {
 
     /// Initializes the Keccak permutation state and sets mutable state variables
     /// to their default values.
-    pub fn init(&mut self, input_block_size: u32, padding_value: u8) {
+    pub fn init(&mut self, input_block_size: u32, padding_value: u8)
+        requires { (0 < input_block_size) × (input_block_size < 200) × (input_block_size % 8 ≡ 0) }
+    {
         self.input_block_size = input_block_size;
         self.padding_value = padding_value;
-
+        self.state_index = 0;
+        self.squeeze_mode = false;
         self.reset();
     }
 
     /// Wipes the Keccak permutation state and sets the mutable state variables to their
     /// default values. Non-mutable state variables retain their values. State becomes
     /// re-initialized after this call.
-    pub fn reset(&mut self) {
+    pub fn reset(&mut self)
+        ensures { (self.new.state_index ≡ 0) × (self.new.squeeze_mode ≡ false) }
+        ensures kept { (self.new.input_block_size ≡ self.old.input_block_size) × (self.new.padding_value ≡ self.old.padding_value) }
+    {
         wipe(&mut self.state);
         self.state_index = 0;
         self.squeeze_mode = false;
     }
 
     #[inline(always)]
-    fn append_byte(&mut self, val: u8) {
-        // debug_assert!(!self.squeeze_mode);
-        // debug_assert!(self.state_index < self.input_block_size);
-        let index = self.state_index as usize;
-        self.state[index / U64_NUM_BYTES] ^= (val as u64) << (8 * (index % 8));
-        self.state_index += 1;
-    }
-
-    #[inline(always)]
-    fn append_bytes(&mut self, buffer: &[u8]) {
+    fn append_bytes(&mut self, buffer: &[u8])
+        requires { self.old.squeeze_mode ≡ false }
+        requires fits { self.old.state_index + length buffer.now < self.old.input_block_size }
+    {
         let state_index = self.state_index as usize;
-
-        // debug_assert!(!self.squeeze_mode);
-        // debug_assert!((state_index + buffer.len()) <= (self.input_block_size as usize));
 
         let mut i = 0;
         while i < buffer.len() {
@@ -111,18 +145,20 @@ impl KeccakState {
         self.state_index += buffer.len() as u32;
     }
 
-    pub fn append_lanes(&mut self, data: &[u8], lane_count: usize) {
-        // debug_assert!(!self.squeeze_mode);
-        // debug_assert!((self.input_block_size & 0x7) == 0);
-        // debug_assert!((self.state_index & 0x7) == 0);
-        // debug_assert!(self.state_index != self.input_block_size);
-
+    pub fn append_lanes(&mut self, data: &[u8], lane_count: usize)
+        requires { self.old.squeeze_mode ≡ false }
+        requires aligned { self.old.state_index % 8 ≡ 0 }
+        requires room { lane_count * 8 ≤ length data.now }
+        ensures { (self.new.state_index % 8 ≡ 0) × (self.new.squeeze_mode ≡ false) }
+        ensures kept { (self.new.input_block_size ≡ self.old.input_block_size) × (self.new.padding_value ≡ self.old.padding_value) }
+    {
         // Locate the lane in the state for next append.
         let mut lane_index: usize = (self.state_index as usize) / U64_NUM_BYTES;
 
-        // for chunk in data.chunks_exact(U64_NUM_BYTES).take(lane_count)
+        // for chunk in data.chunks_exact(U64_NUM_BYTES).take(lane_count), which `room` makes
+        // lane_count chunks.
         let mut chunk = 0;
-        while chunk < lane_count && (chunk + 1) * U64_NUM_BYTES <= data.len() {
+        while chunk < lane_count {
             self.state[lane_index] ^= load_lane(data, chunk * U64_NUM_BYTES);
             self.state_index += U64_NUM_BYTES as u32;
             lane_index += 1;
@@ -136,8 +172,9 @@ impl KeccakState {
         }
     }
 
-    pub fn zero_append_block(&mut self) {
-        // debug_assert!(!self.squeeze_mode);
+    pub fn zero_append_block(&mut self)
+        requires { self.old.squeeze_mode ≡ false }
+    {
         keccak_permute(&mut self.state);
         self.state_index = 0;
     }
@@ -147,22 +184,18 @@ impl KeccakState {
     pub fn append(&mut self, data: &[u8]) {
         let mut rem_data_len: usize = data.len();
 
-        // debug_assert!(self.input_block_size % 8 == 0);
-
         // If we were in squeeze mode (Append is called after an Extract without wiping),
         // switch to absorb mode to start a new hash computation.
         if self.squeeze_mode {
             self.reset()
         }
 
-        // debug_assert!(self.state_index < self.input_block_size);
-
         // Make pState->stateIndex a multiple of 8.
         // Message block boundary will not be crossed, check
         // if permutation is needed after this part.
         let mut data_index: usize = 0;
         while (rem_data_len > 0) && (self.state_index & 0x7 != 0) {
-            self.append_byte(data[data_index]);
+            append_byte(&mut self.state, &mut self.state_index, data[data_index]);
             data_index += 1;
             rem_data_len -= 1;
         }
@@ -181,17 +214,16 @@ impl KeccakState {
             rem_data_len -= full_lanes * U64_NUM_BYTES;
         }
 
-        // debug_assert!(rem_data_len < U64_NUM_BYTES);
         self.append_bytes(&data[data_index..]);
-
-        // debug_assert!(self.state_index != self.input_block_size);
     }
 
     /// Applies the state's initialized padding value, does a round of permutation,
     /// and then switches to squeeze mode.
-    pub fn apply_padding(&mut self) {
-        // debug_assert!(!self.squeeze_mode);
-
+    pub fn apply_padding(&mut self)
+        requires { self.old.squeeze_mode ≡ false }
+        ensures { (self.new.state_index ≡ 0) × (self.new.squeeze_mode ≡ true) }
+        ensures kept { (self.new.input_block_size ≡ self.old.input_block_size) × (self.new.padding_value ≡ self.old.padding_value) }
+    {
         // Locate the lane and byte position for the padding byte
         let state_index = self.state_index as usize;
         let lane_pos = state_index / U64_NUM_BYTES;
@@ -207,36 +239,25 @@ impl KeccakState {
         self.squeeze_mode = true;
     }
 
-    #[inline(always)]
-    fn extract_byte(&mut self) -> u8 {
-        // debug_assert!(self.squeeze_mode);
-        // debug_assert!(self.state_index < self.input_block_size);
-
-        let state_index = self.state_index as usize;
-        let ret: u8 = ((self.state[state_index / U64_NUM_BYTES] >> (8 * (state_index % 8))) & 0xff) as u8;
-        self.state_index += 1;
-        ret
-    }
-
-    fn extract_lanes(&mut self, result: &mut [u8], lane_count: usize) {
-        // debug_assert!(self.squeeze_mode);
-        // debug_assert!((self.input_block_size & 0x7) == 0);
-        // debug_assert!((self.state_index & 0x7) == 0);
-
+    fn extract_lanes(&mut self, output: &mut [u8], lane_count: usize)
+        requires { self.old.squeeze_mode ≡ true }
+        requires aligned { self.old.state_index % 8 ≡ 0 }
+        requires room { lane_count * 8 ≤ length output.old }
+        ensures { self.new.squeeze_mode ≡ true }
+        ensures kept { (self.new.input_block_size ≡ self.old.input_block_size) × (self.new.padding_value ≡ self.old.padding_value) }
+    {
         // Locate the lane in the state for next extraction
         let mut lane_index: usize = (self.state_index as usize) / U64_NUM_BYTES;
 
         let mut i = 0;
         while i < lane_count {
-            // debug_assert!(self.state_index <= self.input_block_size);
-
             if self.state_index == self.input_block_size {
                 keccak_permute(&mut self.state);
                 self.state_index = 0;
                 lane_index = 0;
             }
 
-            store_lane(result, i * U64_NUM_BYTES, self.state[lane_index]);
+            store_lane(output, i * U64_NUM_BYTES, self.state[lane_index]);
             self.state_index += U64_NUM_BYTES as u32;
             lane_index += 1;
             i += 1;
@@ -266,7 +287,7 @@ impl KeccakState {
         // in extract_lanes or in the 'remaining bytes' block that follows it.
         let mut result_index: usize = 0;
         while (rem_result_len > 0) && (self.state_index & 0x7 != 0) {
-            result[result_index] = self.extract_byte();
+            result[result_index] = extract_byte(&self.state, &mut self.state_index);
             result_index += 1;
             rem_result_len -= 1;
         }
@@ -279,8 +300,6 @@ impl KeccakState {
             rem_result_len -= full_lanes * U64_NUM_BYTES;
         }
 
-        // debug_assert!(rem_result_len < U64_NUM_BYTES);
-
         // Extract the remaining bytes
         while rem_result_len > 0 {
             if self.state_index == self.input_block_size {
@@ -288,7 +307,7 @@ impl KeccakState {
                 self.state_index = 0;
             }
 
-            result[result_index] = self.extract_byte();
+            result[result_index] = extract_byte(&self.state, &mut self.state_index);
             result_index += 1;
             rem_result_len -= 1;
         }
