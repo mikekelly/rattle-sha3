@@ -7,14 +7,19 @@ definition was then read against FIPS 202 (August 2015), with the results below.
 
 Evidence beyond the reading:
 
-- 19 NIST CAVP vectors are theorems about the twin, proved by `refl` (`fips202/kats/`). They
-  cover all six functions, messages from 0 bytes to just past a block, SHAKE output past one
-  block, and a long message.
-- Two planted bugs (a ρ offset off by one, and the padding length off by one) each make all 19
-  fail.
-- The Keccak-f proof ties the twin to SymCrypt's tables. Its ρ offsets, computed here by
-  Algorithm 2, equal SymCrypt's `KECCAK_RHO_K`. Its ι constants, computed by Algorithm 5's LFSR,
-  equal `KECCAK_IOTA_K`.
+- 23 NIST CAVP vectors are theorems about the twin, proved by `refl` (`fips202/kats/`). They
+  cover all six functions: the empty message, messages one byte below and at each rate, just
+  past two blocks (SHA3-256, SHA3-512 and SHAKE128), and a 547-byte SHA3-256 message, just
+  over four blocks. Longer messages meet AnTT's default step limit. SHAKE256 output reaches
+  250 bytes, past one block. NIST has no SHAKE128 output longer than 140 bytes, below its
+  168-byte rate, so only the differential tests squeeze SHAKE128 past one block.
+- Two planted bugs (a ρ offset off by one, and the padding length off by one) each made all 19
+  vectors of the first set fail.
+- The Keccak-f proof ties the twin to SymCrypt's tables. Its ι constants, computed by
+  Algorithm 5's LFSR, equal `KECCAK_IOTA_K` as numbers. Its ρ, computed by Algorithm 2, equals
+  the code's ρ step with `KECCAK_RHO_K`, which fixes the 24 offsets that the step uses. Entry 0
+  is never used, since lane (0, 0) is not rotated, so the proof says nothing about it (it is
+  0, as in FIPS 202's Table 2).
 
 ## Conventions
 
@@ -40,7 +45,7 @@ Evidence beyond the reading:
 | §3.2.4 Alg. 4, χ | A′[x][y] = A[x][y] ⊕ (¬A[x + 1][y] ∧ A[x + 2][y]) | `(A ⊕ 1) · B` is complement and AND, lane-wise, as in Lean's note. |
 | §3.2.5 Alg. 5, rc(t) | 1 if t mod 255 = 0; otherwise start from R = 10000000 and, t mod 255 times, set R = 0 ‖ R, add R[8] into R[0], R[4], R[5] and R[6], and keep Trunc₈(R); return R[0] | Yes |
 | §3.2.5 Alg. 6, ι | RC = 0^w; RC[2^j − 1] = rc(j + 7iᵣ) for j = 0 to ℓ; lane (0, 0) ⊕= RC | The values equal SymCrypt's 24 constants, by computation. |
-| §3.3 Rnd and Alg. 7, KECCAK-p[b, n_r] | Rnd = ι ∘ χ ∘ π ∘ ρ ∘ θ; rounds iᵣ = 12 + 2ℓ − n_r to 12 + 2ℓ − 1 | Yes |
+| §3.3 Rnd and Alg. 7, KECCAK-p[b, n_r] | Rnd = ι ∘ χ ∘ π ∘ ρ ∘ θ; rounds iᵣ = 12 + 2ℓ − n_r to 12 + 2ℓ − 1 | Yes, for n_r ≤ 24. See note 6. |
 | §3.4 KECCAK-f[1600] | KECCAK-p[1600, 24] | Yes |
 | §5.1 Alg. 9, pad10*1(x, m) | 1 ‖ 0^j ‖ 1, with j = (−m − 2) mod x | `padLen_j x m = (x − (m + 2) % x) % x`, which is (−m − 2) mod x for x > 0, the only case used. Lean computes it in ℤ. |
 | §4 Alg. 8, SPONGE[f, pad, r](N, d) | P = N ‖ pad(r, len N); blocks of r bits; S = 0^b; S = f(S ⊕ (Pᵢ ‖ 0^c)); then Z = Z ‖ Trunc_r(S) and S = f(S) until d ≤ \|Z\|; Trunc_d(Z) | See note 1. |
@@ -65,3 +70,7 @@ Evidence beyond the reading:
 5. **The incremental sponge (Lean's `XOF.lean`) is not transliterated.** It is not a FIPS 202
    construct; SymCrypt uses it to bridge to its streaming code. The functional proof of the
    sponge would need something like it.
+6. **KECCAK-p is right only for n_r ≤ 24.** FIPS 202 allows more rounds: KECCAK-p[1600, 30]
+   runs iᵣ from −6 to 23. The twin's round index is a natural number, so 12 + 2ℓ − n_r stops at
+   0 and its 30 rounds run from 0 to 29. Lean's text runs 0 to 23. The three give different
+   results, but only past 24 rounds, which nothing here uses: KECCAK-f is KECCAK-p[1600, 24].

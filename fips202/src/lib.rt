@@ -1,4 +1,4 @@
 //! FIPS 202 as a specification. This crate has no code: its `specs/` hold the twin that the
-//! contracts of `sha3` cite, as `Rattle.fips202.specs.Fips202`.
+//! contracts of `keccak` cite, as `Rattle.fips202.specs.Fips202`.
 
 #![targets("x86_64-linux")]

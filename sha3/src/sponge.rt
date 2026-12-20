@@ -93,7 +93,7 @@ fn extract_byte(state: &Keccak1600, state_index: &mut u32) -> u8
 
 impl KeccakState {
     /// Rust's `KeccakState::default()` followed by `init`.
-    pub fn new(input_block_size: u32, padding_value: u8) -> KeccakState
+    pub(crate) fn new(input_block_size: u32, padding_value: u8) -> KeccakState
         requires { (0 < input_block_size) × (input_block_size < 200) × (input_block_size % 8 ≡ 0) }
     {
         KeccakState {
@@ -107,7 +107,7 @@ impl KeccakState {
 
     /// Initializes the Keccak permutation state and sets mutable state variables
     /// to their default values.
-    pub fn init(&mut self, input_block_size: u32, padding_value: u8)
+    pub(crate) fn init(&mut self, input_block_size: u32, padding_value: u8)
         requires { (0 < input_block_size) × (input_block_size < 200) × (input_block_size % 8 ≡ 0) }
     {
         self.input_block_size = input_block_size;
@@ -145,7 +145,7 @@ impl KeccakState {
         self.state_index += buffer.len() as u32;
     }
 
-    pub fn append_lanes(&mut self, data: &[u8], lane_count: usize)
+    pub(crate) fn append_lanes(&mut self, data: &[u8], lane_count: usize)
         requires { self.old.squeeze_mode ≡ false }
         requires aligned { self.old.state_index % 8 ≡ 0 }
         requires room { lane_count * 8 ≤ length data.now }
@@ -172,7 +172,7 @@ impl KeccakState {
         }
     }
 
-    pub fn zero_append_block(&mut self)
+    pub(crate) fn zero_append_block(&mut self)
         requires { self.old.squeeze_mode ≡ false }
     {
         keccak_permute(&mut self.state);
@@ -219,7 +219,7 @@ impl KeccakState {
 
     /// Applies the state's initialized padding value, does a round of permutation,
     /// and then switches to squeeze mode.
-    pub fn apply_padding(&mut self)
+    pub(crate) fn apply_padding(&mut self)
         requires { self.old.squeeze_mode ≡ false }
         ensures { (self.new.state_index ≡ 0) × (self.new.squeeze_mode ≡ true) }
         ensures kept { (self.new.input_block_size ≡ self.old.input_block_size) × (self.new.padding_value ≡ self.old.padding_value) }

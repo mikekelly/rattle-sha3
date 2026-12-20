@@ -1,6 +1,8 @@
--- Keccak-f[1600] on 25 lanes, step by step as src/keccak.rt computes it: the "code twin".
--- Lane W(5y + x) is the lane at (x, y). A lane is a number below 2^64. Nothing here needs
--- to be trusted: lemmas/ prove that `permute` is FIPS 202's KECCAK-f, through `to_bits`.
+-- Keccak-f[1600] on 25 lanes, step by step as src/lib.rt computes it: the "code twin".
+-- Lane W(5y + x) is the lane at (x, y). A lane is a number below 2^64. The steps need no
+-- trust, since proofs/ prove that `permute` is FIPS 202's KECCAK-f through `to_bits`. But
+-- `lane`, `lane_bits` and `to_bits` do: they say which of FIPS 202's 1600 bits each bit of
+-- each lane is, and so what the contract of `keccak_permute` means.
 
 from Prim.Native.Nat use bit_and, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
 from native.Bits use test_bit

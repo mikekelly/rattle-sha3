@@ -2,83 +2,115 @@
 
 SHA-3 and SHAKE (FIPS 202) in [Rattle](https://github.com/anthropics/rattle), ported from
 Microsoft SymCrypt's Lean-verified Rust (the `feature/verifiedcrypto` branch) and re-proved in
-AnTT, Rattle's proof assistant. It was built as a pilot measuring how fast verified Rust
-cryptography can be ported to Rattle. ML-KEM-768 would be a separate repository that uses this
-one for SHAKE.
-
-[docs/REPORT.md](docs/REPORT.md) is the pilot's report: how long each stage took, how many proof
-lines each line of code needed, what made Rust-to-Rattle hard, and whether to port ML-KEM next.
+AnTT, Rattle's proof assistant. It was built as a pilot, to measure how fast verified Rust
+cryptography can be ported to Rattle.
 
 ## What is proved, and what is only tested
 
-Every crate below builds with a full Rattle verdict and declares no axioms. A verdict covers
-the code's MIR down to the x86-64 executable, under Rattle's trusted base (see "What to trust").
+Each library below passes Rattle's proof check and declares no axioms. In Rattle, a library's
+contracts are proved of its MIR, and some checks run only on a whole program, so they count
+once a proved program uses them (the threat model's
+["Unlinked libraries"](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md#known-holes)).
+No proved program here uses them yet: the test driver in `cli/` is built with `proved = False`.
+So the claims below are library-level proofs, and the executable that the tests run carries
+no Rattle guarantee.
 
 | Claim | Status | Where |
 |---|---|---|
 | `keccak::keccak_permute` computes FIPS 202's KECCAK-f[1600] on the 1600 bits of the state: `to_bits p_state.new ≡ fips.KECCAK_f (to_bits p_state.old)` | **Proved** | `keccak/src/lib.rt`, `keccak/proofs/` |
 | Each step of Keccak-f (θ, ρ, π, χ, ι, a round) computes its lane-level code twin, and so FIPS 202's step on the bits | **Proved** | `keccak/specs/Keccak.antt`, `keccak/proofs/Steps.antt` |
-| SymCrypt's ρ offsets match FIPS 202 Algorithm 2, and its ι round constants match Algorithm 5's LFSR | **Proved**, by computation in the step lemmas | `keccak/proofs/Steps.antt` |
+| SymCrypt's 24 ι round constants equal those of FIPS 202's Algorithm 5, as 64-bit numbers. The ρ step, with SymCrypt's table of offsets, equals FIPS 202's ρ (Algorithm 2), which fixes the 24 offsets that it uses. Entry 0, for lane (0, 0), is never used, since that lane is not rotated | **Proved**, by computation in the step lemmas | `keccak/proofs/Steps.antt` |
 | All of `keccak` and `sha3` is `#[total]`: no panic, every index in bounds, no overflow, every loop terminates. `KeccakState` keeps its invariants (the rate is a whole number of lanes below 200 bytes, and the index stays within the rate) | **Proved** | `sha3/src/sponge.rt`, `sha3/proofs/` |
-| The twin (FIPS 202 in AnTT, transliterated from SymCrypt's Lean spec) gives NIST's answers on 19 CAVP vectors, across all six functions and around each rate | **Proved**, by `refl`: AnTT's kernel runs the twin | `fips202/kats/` |
+| The twin (FIPS 202 in AnTT, transliterated from SymCrypt's Lean spec) gives NIST's answers on 23 CAVP vectors: all six functions, messages around each rate and past two blocks, up to 547 bytes, and SHAKE256 output past one block | **Proved**, by `refl`: AnTT's kernel runs the twin | `fips202/kats/` |
 | The twin says what FIPS 202 says | **Reviewed** line by line | [docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md) |
-| The sponge (`append`, `extract`, padding) and the one-shot functions (`sha3_224/256/384/512`, `shake128/256`) give FIPS 202's output | **Tested only**: no functional contract yet | `tests/` |
+| The sponge (`append`, `extract`, `reset`, padding) and the one-shot functions (`sha3_224/256/384/512`, `shake128/256`) give FIPS 202's output | **Tested only**: no functional contract yet | `tests/` |
 
 The tests are:
 
 - `tests/kats.py`: all 4,042 NIST CAVP byte-oriented vectors for the six functions (ShortMsg,
-  LongMsg and, for SHAKE, VariableOut). Each goes through the one-shot function, and again with
-  the message split into random pieces for separate `append` calls and the SHAKE output split
-  into separate `extract` calls. That makes 8,084 requests, and all pass.
+  LongMsg and, for SHAKE, VariableOut). Each goes through the one-shot function, and again
+  through a new `KeccakState`, with the message split into 1 to 5 random pieces (some empty)
+  for separate `append` calls and the SHAKE output split into separate `extract` calls. That
+  makes 8,084 requests, and all pass.
 - `tests/differential.py`: random messages against Python's `hashlib` (OpenSSL), with random
-  pieces and with SHAKE squeezes that start mid-lane, end on lane and block boundaries, or are
-  empty. 4,000 requests per seed, and all agree.
-- Planted bugs. Four bugs in Keccak-f (in the code and its code twin alike) each fail the
-  build. Four bugs in the sponge that break safety fail the build. Four sponge bugs that change
-  the output fail the tests. A wrong byte offset in `extract_byte`, which is memory-safe, still
-  builds: the sponge's functional correctness rests on the tests.
+  pieces, and SHAKE squeezes that start mid-lane, end on lane and block boundaries, cross
+  blocks or are empty. Each request is hashed by the one-shot function, by a new
+  `KeccakState`, or by a state that was used before and then wiped by `extract`, left
+  squeezing (so `append` starts a new hash), or `reset`. 4,000 requests per seed, and all
+  agree.
+- Planted bugs, by hand during development (the patches are not in this repository). Four
+  bugs in Keccak-f, in the code and its code twin alike, each failed the build. Four bugs in
+  the sponge that broke safety failed the build. Four sponge bugs that changed the output
+  failed the tests. A wrong byte offset in `extract_byte`, which is memory-safe, still built:
+  the sponge's functional correctness rests on the tests. Likewise a `reset` that leaves the
+  state uncleared still builds; the state-reuse requests in `tests/differential.py` fail it
+  (1,175 of 4,000), and the NIST tests, which never reuse a state, pass it.
+
+Nothing tests that `wipe` or `Drop` clears memory. Rattle makes no claim that a wipe survives
+optimization.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `fips202/specs/Fips202.antt` | The twin: FIPS 202 in AnTT, the specification that the contracts cite. It is the only AnTT that you need to trust. |
+| `fips202/specs/Fips202.antt` | The twin: FIPS 202 in AnTT, the specification that the functional contracts cite |
 | `fips202/kats/` | NIST vectors as theorems about the twin (generated by `tools/antt_kats.py`), checked with `antt` alone |
 | `keccak/` | Keccak-f[1600] (from SymCrypt's `sha3_impl.rs`), its lane-level code twin in `specs/`, and the proofs |
 | `sha3/` | The sponge (`KeccakState`) and the SHA-3 and SHAKE functions (from `sha3_impl.rs`, `sha3_variants.rs` and `shake_variants.rs`) |
 | `cli/` | An unproved test driver, in Rattle's Rust dialect |
-| `tests/` | The NIST and differential test drivers |
+| `tests/` | The NIST and differential tests |
 | `testdata/nist/` | NIST's CAVP vector archives, with their hashes |
-| `tools/vm.sh` | Runs a command in the offline KVM sandbox: see [docs/TOOLCHAIN.md](docs/TOOLCHAIN.md) |
-| `docs/` | The report, the porting notes, the spec review and the toolchain's provenance |
+| `tools/` | The NIST vector reader and the generators of `fips202/kats/` and `keccak/proofs/Steps.antt` |
+| `docs/` | The review of the twin against FIPS 202, and the changes from SymCrypt's Rust |
 
 ## Building and testing
 
-This needs a Rattle compiler, `build/rattle` in a checkout of Rattle at `../rattle`, at commit
-`3237c1496`. [docs/TOOLCHAIN.md](docs/TOOLCHAIN.md) says where ours came from, and how the
-sandbox is set up.
+Rattle publishes no binaries, so build its compiler from source. Clone
+[anthropics/rattle](https://github.com/anthropics/rattle) next to this repository, as
+`../rattle`, check out commit `3237c1496`, and run `./bootstrap.sh` in `../rattle/rattle`. It
+takes hours: 2 h 12 min on 8 cores for us. Its build is reproducible, so
+`../rattle/rattle/build/rattle` should have SHA-256
+`f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0`. A community build of the
+same commit ([mikamika06/rattleup](https://github.com/mikamika06/rattleup), release
+`rattle-3237c1496`) has the same hash.
+
+Then, with [Bazelisk](https://github.com/bazelbuild/bazelisk) as `bazel`:
 
 ```sh
-tools/vm.sh 'bazel build //fips202 //keccak //sha3 //cli:sha3cli'   # proofs: exit 0 is the verdict
-tools/vm.sh 'python3 -I tests/kats.py bazel-bin/cli/sha3cli'
-tools/vm.sh 'python3 -I tests/differential.py bazel-bin/cli/sha3cli 4000 1'
+bazel build //fips202 //keccak //sha3 //cli:sha3cli   # exit 0: every library's proofs check
+python3 -I tests/kats.py bazel-bin/cli/sha3cli
+python3 -I tests/differential.py bazel-bin/cli/sha3cli 4000 1
 (cd fips202/kats && ../../../rattle/rattle/build/cargo/release/antt check --no-cache src)   # the twin's KATs
 ```
+
+The first build also checks the proofs of Rattle's standard library: under 3 minutes on 8
+cores. Settings for one machine, such as `--jobs`, go in an untracked `user.bazelrc`.
 
 To regenerate the generated files, run `python3 -I tools/antt_kats.py` and
 `python3 -I tools/gen_steps.py`. A check reads them like any other file.
 
 ## What to trust
 
-To believe the proved claims, read the contracts in `keccak/src/lib.rt`, the twin
-`fips202/specs/Fips202.antt` (against FIPS 202), and the definitions of `to_bits` and `lane_bits`
-at the end of `keccak/specs/Keccak.antt`. Nothing else in `specs/` or `proofs/` needs reading,
-since AnTT checks it. Beyond that, the claims rest on Rattle's
+To believe the proved claims, read:
+
+- the contracts in `keccak/src/lib.rt`;
+- the twin, `fips202/specs/Fips202.antt`, against FIPS 202 ([docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md)
+  is our reading of it);
+- in `keccak/specs/Keccak.antt`, the representation: `lane` near the top, and `lane_bits`,
+  `to_bits` and `to_state` at the end. They say which of FIPS 202's 1600 bits each bit of each
+  lane is;
+- for the safety claims, the contracts and ghost fields in `sha3/src/sponge.rt`. The public API
+  (`append`, `extract`, `reset`, the constructors and the one-shot functions) has no
+  preconditions. The `requires` clauses are on crate-private steps, and are proved at every
+  call.
+
+Nothing else in `specs/` or `proofs/` needs reading, since AnTT checks it. Both AnTT projects
+here (`fips202/` and `fips202/kats/`) enable AnTT's built-in `nat` extension, which computes
+on natural numbers natively. That is part of what you trust, especially for the KATs, which
+run the twin. Beyond that, the claims rest on Rattle's
 [trusted base](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md),
 which includes its front end, AnTT, and a model of x86 and Linux. Rattle makes no claims about
-timing, so nothing here says that the code runs in constant time. The proofs were checked with
-a community build of the compiler. It is byte-identical to one built from Rattle's source here
-(see [docs/TOOLCHAIN.md](docs/TOOLCHAIN.md)).
+timing, so nothing here says that the code runs in constant time.
 
 ## Licences
 
@@ -89,7 +121,7 @@ projects, which keeps its own licence. [NOTICE](NOTICE) lists the sources.
   `keccak/src/lib.rt`, `sha3/src/sponge.rt` and `sha3/src/lib.rt`, and in substance
   `fips202/specs/Fips202.antt`, which transliterates SymCrypt's Lean specification. The licence
   text is in [third_party/symcrypt/LICENSE.txt](third_party/symcrypt/LICENSE.txt).
-- `MODULE.bazel` and `.bazelrc` repeat Rattle's settings, and `tools/rattle-bootstrap/` adapts
-  Rattle's `bootstrap.sh`. These keep Rattle's Apache-2.0 licence
-  ([third_party/rattle/LICENSE.txt](third_party/rattle/LICENSE.txt)).
+- `MODULE.bazel` and `.bazelrc` copy some of Rattle's settings, and those keep Rattle's
+  Apache-2.0 licence ([third_party/rattle/LICENSE.txt](third_party/rattle/LICENSE.txt)), as
+  their headers say.
 - The NIST vectors are works of the US government.

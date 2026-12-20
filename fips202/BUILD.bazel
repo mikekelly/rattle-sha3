@@ -1,6 +1,6 @@
 load("@rattle//bazel:rules.bzl", "rattle_library")
 
-# The twin: FIPS 202 in AnTT (specs/), which the contracts of //sha3 cite.
+# The twin: FIPS 202 in AnTT (specs/), which the contracts of //keccak cite.
 rattle_library(
     name = "fips202",
     deps = ["@rattle//library/std"],

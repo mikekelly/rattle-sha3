@@ -13,7 +13,11 @@ import nist  # noqa: E402
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 
 # (file, twin function, pick): each pick chooses records of the file. Lengths are chosen
-# around each rate (SHA3-256: 136 bytes, SHA3-512: 72, SHAKE128: 168, SHAKE256: 136).
+# around each rate (SHA3-256: 136 bytes, SHA3-512: 72, SHAKE128: 168, SHAKE256: 136): the
+# empty message, one byte below and at the rate, just past two blocks, and for SHA3-256 a
+# message just over four blocks (longer ones meet AnTT's default step limit). NIST has no
+# SHAKE128 output longer than 140 bytes, so only SHAKE256 squeezes more than one block here;
+# tests/differential.py covers longer SHAKE128 output.
 PICKS = [
     ("SHA3_224ShortMsg.rsp", "sha3_224", lambda r: r["Len"] in ("0", "1144")),
     ("SHA3_256ShortMsg.rsp", "sha3_256", lambda r: r["Len"] in ("0", "8", "1080", "1088")),
@@ -21,6 +25,9 @@ PICKS = [
     ("SHA3_512ShortMsg.rsp", "sha3_512", lambda r: r["Len"] in ("0", "568", "576")),
     ("SHAKE128ShortMsg.rsp", "shake128", lambda r: r["Len"] in ("0", "1344")),
     ("SHAKE256ShortMsg.rsp", "shake256", lambda r: r["Len"] in ("0", "1088")),
+    ("SHA3_256LongMsg.rsp", "sha3_256", lambda r: r["Len"] in ("2184", "4376")),
+    ("SHA3_512LongMsg.rsp", "sha3_512", lambda r: r["Len"] in ("1160",)),
+    ("SHAKE128LongMsg.rsp", "shake128", lambda r: r["Len"] in ("2696",)),
     ("SHAKE128VariableOut.rsp", "shake128", lambda r: r["COUNT"] in ("0", "1125")),
     ("SHAKE256VariableOut.rsp", "shake256", lambda r: r["COUNT"] in ("0", "1245")),
 ]

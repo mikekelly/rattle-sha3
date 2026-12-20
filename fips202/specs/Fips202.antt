@@ -1,6 +1,7 @@
 -- FIPS 202: the SHA-3 hash functions and the SHAKE extendable-output functions.
 --
--- This is the specification that every contract in this repository cites. It is a
+-- This is the specification that the functional contracts in this repository cite: those
+-- of keccak, since the sponge's contracts are about safety only. It is a
 -- transliteration of SymCrypt's Lean specification, SymCRust/lean/Spec/SHA3/Spec.lean, on
 -- the feature/verifiedcrypto branch at commit c2e575a (Copyright (c) Microsoft Corporation,
 -- MIT licence; see NOTICE), reviewed line by line against FIPS 202 (August 2015). Section and
@@ -170,6 +171,9 @@ abbrev pub Rnd : State → ℕ → State
 Rnd A iᵣ = ι (χ (π (ρ (θ A)))) iᵣ
 
 -- Algorithm 7: KECCAK-p[b, n_r]. The rounds are iᵣ from 12 + 2ℓ − n_r to 12 + 2ℓ − 1.
+-- Only for n_r ≤ 12 + 2ℓ = 24: FIPS 202 allows more rounds, starting from a negative iᵣ,
+-- which ℕ cannot express (12 + 2ℓ − n_r stops at 0, so the rounds run 0 to n_r − 1).
+-- Lean's text differs there too. KECCAK-f, and so every function here, uses 24.
 abbrev pub rounds : ℕ → ℕ → State → State
 rounds zero iᵣ A = A
 rounds (suc n) iᵣ A = rounds n (suc iᵣ) (Rnd A iᵣ)

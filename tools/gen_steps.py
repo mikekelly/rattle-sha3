@@ -1,4 +1,4 @@
-"""Writes sha3/proofs/Steps.antt: for each step mapping of Keccak-f, a lemma that the code
+"""Writes keccak/proofs/Steps.antt: for each step mapping of Keccak-f, a lemma that the code
 twin's step on 25 lanes is FIPS 202's step on the bits of those lanes.
 
     python3 -I tools/gen_steps.py

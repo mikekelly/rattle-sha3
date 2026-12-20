@@ -1,14 +1,18 @@
 //! A test driver for `sha3`, in the Rust dialect: nothing here is proved.
 //!
-//! Each line of input is `FUNCTION CHUNKS OUTPUT`:
+//! Each line of input is `MODE FUNCTION CHUNKS [OUTPUT]`:
+//! - MODE is how the message is hashed:
+//!   - `once`: the one-shot function (one chunk, and for SHAKE one output size);
+//!   - `stream`: a new `KeccakState`, one `append` per chunk, one `extract` per output size;
+//!   - `after-wipe`, `after-squeeze`, `after-reset`: as `stream`, but on a state that has
+//!     already absorbed a 150-byte message and then extracted 13 bytes with `wipe` set,
+//!     extracted 13 bytes without it, or been `reset`. The result must equal a fresh hash.
 //! - FUNCTION is sha3_224, sha3_256, sha3_384, sha3_512, shake128 or shake256;
 //! - CHUNKS is the message in hex, split by `:` into the pieces given to separate `append`
-//!   calls (`-` is the empty message);
-//! - OUTPUT, for SHAKE, is the sizes of successive `extract` calls, split by `,`; for SHA-3
-//!   it is ignored.
+//!   calls (`-` is the empty message, in one piece);
+//! - OUTPUT, for SHAKE only, is the sizes of successive `extract` calls, split by `,`.
 //!
-//! A message in one piece, with one output, goes through the one-shot functions. Otherwise
-//! the driver uses `KeccakState` directly. It prints the output in hex, one line per request.
+//! It prints the output in hex, one line per request. Malformed input stops it with a panic.
 
 use sha3::KeccakState;
 use std::io::BufRead;
@@ -23,6 +27,9 @@ fn hex_value(c: u8) -> u8 {
 }
 
 fn unhex(text: &[u8]) -> Vec<u8> {
+    if text.len() % 2 != 0 {
+        panic!("odd number of hex digits");
+    }
     let mut out = Vec::new();
     let mut i = 0;
     while i + 1 < text.len() {
@@ -58,44 +65,60 @@ fn split(text: &[u8], sep: u8) -> Vec<Vec<u8>> {
 }
 
 fn number(text: &[u8]) -> usize {
-    let mut n = 0;
+    if text.is_empty() {
+        panic!("empty number");
+    }
+    let mut n: usize = 0;
     for &c in text {
+        if c < b'0' || c > b'9' {
+            panic!("not a number");
+        }
         n = n * 10 + (c - b'0') as usize;
     }
     n
 }
 
-fn run(function: &[u8], chunks: &[Vec<u8>], sizes: &[usize]) -> Vec<u8> {
-    let one_shot = chunks.len() == 1 && sizes.len() <= 1;
-    if function == b"sha3_224" && one_shot {
+fn one_shot(function: &[u8], data: &[u8], sizes: &[usize]) -> Vec<u8> {
+    if function == b"sha3_224" {
         let mut out = [0u8; 28];
-        sha3::sha3_224(&chunks[0], &mut out);
+        sha3::sha3_224(data, &mut out);
         return out.to_vec();
     }
-    if function == b"sha3_256" && one_shot {
+    if function == b"sha3_256" {
         let mut out = [0u8; 32];
-        sha3::sha3_256(&chunks[0], &mut out);
+        sha3::sha3_256(data, &mut out);
         return out.to_vec();
     }
-    if function == b"sha3_384" && one_shot {
+    if function == b"sha3_384" {
         let mut out = [0u8; 48];
-        sha3::sha3_384(&chunks[0], &mut out);
+        sha3::sha3_384(data, &mut out);
         return out.to_vec();
     }
-    if function == b"sha3_512" && one_shot {
+    if function == b"sha3_512" {
         let mut out = [0u8; 64];
-        sha3::sha3_512(&chunks[0], &mut out);
+        sha3::sha3_512(data, &mut out);
         return out.to_vec();
     }
-    if function == b"shake128" && one_shot {
-        let mut out = vec![0u8; sizes[0]];
-        sha3::shake128(&chunks[0], &mut out);
-        return out;
+    if sizes.len() != 1 {
+        panic!("one-shot SHAKE needs one output size");
     }
-    if function == b"shake256" && one_shot {
-        let mut out = vec![0u8; sizes[0]];
-        sha3::shake256(&chunks[0], &mut out);
-        return out;
+    let mut out = vec![0u8; sizes[0]];
+    if function == b"shake128" {
+        sha3::shake128(data, &mut out);
+    } else if function == b"shake256" {
+        sha3::shake256(data, &mut out);
+    } else {
+        panic!("unknown function");
+    }
+    out
+}
+
+fn run(mode: &[u8], function: &[u8], chunks: &[Vec<u8>], sizes: &[usize]) -> Vec<u8> {
+    if mode == b"once" {
+        if chunks.len() != 1 {
+            panic!("one-shot needs one chunk");
+        }
+        return one_shot(function, &chunks[0], sizes);
     }
 
     let (mut state, digest) = if function == b"sha3_224" {
@@ -113,11 +136,33 @@ fn run(function: &[u8], chunks: &[Vec<u8>], sizes: &[usize]) -> Vec<u8> {
     } else {
         panic!("unknown function")
     };
+
+    if mode != b"stream" {
+        let mut junk = Vec::new();
+        for i in 0..150usize {
+            junk.push((i * 7 + 3) as u8);
+        }
+        state.append(&junk);
+        let mut out = [0u8; 13];
+        if mode == b"after-wipe" {
+            state.extract(&mut out, true);
+        } else if mode == b"after-squeeze" {
+            state.extract(&mut out, false);
+        } else if mode == b"after-reset" {
+            state.reset();
+        } else {
+            panic!("unknown mode");
+        }
+    }
+
     for chunk in chunks {
         state.append(chunk);
     }
     let mut all = Vec::new();
     if digest > 0 {
+        if !sizes.is_empty() {
+            panic!("SHA-3 takes no output sizes");
+        }
         let mut out = vec![0u8; digest];
         state.extract(&mut out, true);
         all.extend_from_slice(&out);
@@ -146,16 +191,19 @@ fn main() {
             continue;
         }
         let fields = split(text, b' ');
-        let chunks: Vec<Vec<u8>> = if fields[1] == b"-" {
+        if fields.len() != 3 && fields.len() != 4 {
+            panic!("expected MODE FUNCTION CHUNKS [OUTPUT]");
+        }
+        let chunks: Vec<Vec<u8>> = if fields[2] == b"-" {
             vec![Vec::new()]
         } else {
-            split(&fields[1], b':').iter().map(|c| unhex(c)).collect()
+            split(&fields[2], b':').iter().map(|c| unhex(c)).collect()
         };
-        let sizes: Vec<usize> = if fields.len() > 2 {
-            split(&fields[2], b',').iter().map(|s| number(s)).collect()
+        let sizes: Vec<usize> = if fields.len() == 4 {
+            split(&fields[3], b',').iter().map(|s| number(s)).collect()
         } else {
             Vec::new()
         };
-        println!("{}", hex(&run(&fields[0], &chunks, &sizes)));
+        println!("{}", hex(&run(&fields[0], &fields[1], &chunks, &sizes)));
     }
 }

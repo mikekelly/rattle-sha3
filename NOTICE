@@ -18,9 +18,7 @@ Rattle
   Copyright 2026 Anthropic PBC. Apache License 2.0: third_party/rattle/LICENSE.txt, with
   Rattle's NOTICE in third_party/rattle/NOTICE.txt
   - MODULE.bazel repeats the Rust toolchain settings of rattle/MODULE.bazel.
-  - .bazelrc repeats settings of rattle/.bazelrc.
-  - tools/rattle-bootstrap/bootstrap-dev.sh and bootstrap-finish.sh are rattle/bootstrap.sh,
-    split in two and modified.
+  - .bazelrc repeats settings of rattle/.bazelrc, and adds a line of its own.
 
 NIST Cryptographic Algorithm Validation Program
   testdata/nist/*.zip are NIST's SHA-3 and SHAKE test vectors, works of the US government.
