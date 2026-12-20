@@ -10,10 +10,10 @@ cryptography can be ported to Rattle.
 Each library below passes Rattle's proof check and declares no axioms. In Rattle, a library's
 contracts are proved of its MIR, and some checks run only on a whole program, so they count
 once a proved program uses them (the threat model's
-["Unlinked libraries"](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md#known-holes)).
+["Unlinked libraries"](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#known-holes)).
 The test driver, `cli/sha3cli`, is such a program. It calls every public function of `sha3`,
 and gets a verdict: Rattle's
-[guarantee](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md#what-a-verified-build-guarantees)
+[guarantee](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-a-verified-build-guarantees)
 that every run of its executable has no undefined behavior, for any input, with every call
 into `sha3` and `keccak` meeting its contract. That executable is the one that the tests run.
 The driver promises nothing about what it prints, since the sponge has no functional contract
@@ -77,8 +77,16 @@ optimization.
 
 Rattle publishes no binaries, so build its compiler from source. Clone
 [anthropics/rattle](https://github.com/anthropics/rattle) next to this repository, as
-`../rattle`, check out commit `3237c1496`, and run `./bootstrap.sh` in `../rattle/rattle`. It
-takes hours: 2 h 12 min on 8 cores for us. Its build is reproducible, so
+`../rattle`, check out commit `3237c1496`, and follow its
+[README](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md)
+(an x86-64 Linux host with AVX2, rustup, GCC and GNU tools). In `../rattle/rattle`:
+
+```sh
+(cd ../antt && rustup target add x86_64-unknown-linux-musl)
+./bootstrap.sh
+```
+
+It takes hours: 2 h 12 min on 8 cores for us. Its build is reproducible, so
 `../rattle/rattle/build/rattle` should have SHA-256
 `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0`. A community build of the
 same commit ([mikamika06/rattleup](https://github.com/mikamika06/rattleup), release
@@ -118,7 +126,7 @@ Nothing else in `specs/` or `proofs/` needs reading, since AnTT checks it. Both 
 here (`fips202/` and `fips202/kats/`) enable AnTT's built-in `nat` extension, which computes
 on natural numbers natively. That is part of what you trust, especially for the KATs, which
 run the twin. Beyond that, the claims rest on Rattle's
-[trusted base](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md),
+[trusted base](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md),
 which includes its front end, AnTT, and a model of x86 and Linux. Rattle makes no claims about
 timing, so nothing here says that the code runs in constant time.
 
