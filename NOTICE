@@ -21,5 +21,6 @@ Rattle
   - .bazelrc repeats some settings of rattle/.bazelrc.
 
 NIST Cryptographic Algorithm Validation Program
-  testdata/nist/*.zip are NIST's SHA-3 and SHAKE test vectors, works of the US government.
-  testdata/nist/SOURCES.md gives their URLs and hashes.
+  testdata/nist/*.zip are NIST's SHA-3 and SHAKE test vectors, redistributed unchanged.
+  testdata/nist/SOURCES.md gives their URLs and hashes, and third_party/nist/NOTICE.txt NIST's
+  distribution statement for them.
