@@ -1,0 +1,370 @@
+//! A test driver for `sha3`, as a proved program: its verdict covers this file and every
+//! function of `sha3` and `keccak` that it calls, down to the executable. It promises nothing
+//! about its output, since the sponge has no functional contract yet: the tests check that.
+//!
+//! Each line of input is `MODE FUNCTION CHUNKS [OUTPUT]`:
+//! - MODE is how the message is hashed:
+//!   - `once`: the one-shot function (one chunk, and for SHAKE one output size);
+//!   - `stream`: a new `KeccakState`, one `append` per chunk, one `extract` per output size;
+//!   - `after-wipe`, `after-squeeze`, `after-reset`: as `stream`, but on a state that has
+//!     already absorbed a 150-byte message and then extracted 13 bytes with `wipe` set,
+//!     extracted 13 bytes without it, or been `reset`. The result must equal a fresh hash.
+//! - FUNCTION is sha3_224, sha3_256, sha3_384, sha3_512, shake128 or shake256;
+//! - CHUNKS is the message in hex, split by `:` into the pieces given to separate `append`
+//!   calls (`-` is the empty message, in one piece);
+//! - OUTPUT, for SHAKE only, is the sizes of successive `extract` calls, split by `,`, each
+//!   below 10^9.
+//!
+//! It prints the output in hex, one line per request, and skips empty lines. At a malformed
+//! line it stops, with exit status 2. An input or output error gives status 1.
+
+#![targets("x86_64-linux")]
+
+/// Reading and writing the protocol's text. None of it makes a system call.
+mod text {
+    /// The value of a hex digit.
+    pub fn hex_value(c: u8) -> Option<u8>
+        ensures { elim result [ Some v ↦ v < 16 | None ↦ ⊤ ] }
+    {
+        if c >= b'0' && c <= b'9' {
+            Some(c - b'0')
+        } else if c >= b'a' && c <= b'f' {
+            Some(c - b'a' + 10)
+        } else if c >= b'A' && c <= b'F' {
+            Some(c - b'A' + 10)
+        } else {
+            None
+        }
+    }
+
+    /// Bytes from hex digits, two to a byte.
+    pub fn unhex(text: &[u8]) -> Option<Vec<u8>> {
+        if text.len() % 2 != 0 {
+            return None;
+        }
+        let mut out = Vec::new();
+        let mut i: usize = 0;
+        while i < text.len() {
+            let high = match hex_value(text[i]) {
+                Some(v) => v,
+                None => return None,
+            };
+            let low = match hex_value(text[i + 1]) {
+                Some(v) => v,
+                None => return None,
+            };
+            out.push(high * 16 + low);
+            i += 2;
+        }
+        Some(out)
+    }
+
+    fn digit(n: u8) -> u8
+        requires { n < 16 }
+    {
+        if n < 10 {
+            b'0' + n
+        } else {
+            b'a' + (n - 10)
+        }
+    }
+
+    /// The bytes in hex, and a newline.
+    pub fn hex_line(bytes: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for &b in bytes {
+            out.push(digit(b / 16));
+            out.push(digit(b % 16));
+        }
+        out.push(b'\n');
+        out
+    }
+
+    /// The pieces of `text` between each `sep`: one more than there are separators.
+    pub fn split(text: &[u8], sep: u8) -> Vec<Vec<u8>> {
+        let mut parts = Vec::new();
+        let mut part = Vec::new();
+        for &c in text {
+            if c == sep {
+                parts.push(part);
+                part = Vec::new();
+            } else {
+                part.push(c);
+            }
+        }
+        parts.push(part);
+        parts
+    }
+
+    /// A decimal number below 10^9.
+    pub fn number(text: &[u8]) -> Option<usize> {
+        if text.is_empty() {
+            return None;
+        }
+        let mut n: usize = 0;
+        for &c in text {
+            if c < b'0' || c > b'9' || n >= 100_000_000 {
+                return None;
+            }
+            n = n * 10 + (c - b'0') as usize;
+        }
+        Some(n)
+    }
+
+    pub fn same(a: &[u8], b: &[u8]) -> bool {
+        a == b
+    }
+}
+
+/// Hashing a request with `sha3`.
+mod hashing {
+    use sha3::KeccakState;
+
+    pub const ONCE: u8 = 0;
+    pub const STREAM: u8 = 1;
+    pub const AFTER_WIPE: u8 = 2;
+    pub const AFTER_SQUEEZE: u8 = 3;
+    pub const AFTER_RESET: u8 = 4;
+
+    pub const SHA3_224: u8 = 0;
+    pub const SHA3_256: u8 = 1;
+    pub const SHA3_384: u8 = 2;
+    pub const SHA3_512: u8 = 3;
+    pub const SHAKE128: u8 = 4;
+    pub const SHAKE256: u8 = 5;
+
+    fn copied(bytes: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(bytes);
+        out
+    }
+
+    /// Through the one-shot functions.
+    pub fn one_shot(function: u8, data: &[u8], sizes: &[usize]) -> Option<Vec<u8>> {
+        if function == SHA3_224 {
+            let mut out = [0u8; 28];
+            sha3::sha3_224(data, &mut out);
+            return Some(copied(&out));
+        }
+        if function == SHA3_256 {
+            let mut out = [0u8; 32];
+            sha3::sha3_256(data, &mut out);
+            return Some(copied(&out));
+        }
+        if function == SHA3_384 {
+            let mut out = [0u8; 48];
+            sha3::sha3_384(data, &mut out);
+            return Some(copied(&out));
+        }
+        if function == SHA3_512 {
+            let mut out = [0u8; 64];
+            sha3::sha3_512(data, &mut out);
+            return Some(copied(&out));
+        }
+        if sizes.len() != 1 {
+            return None;
+        }
+        let mut out = vec![0u8; sizes[0]];
+        if function == SHAKE128 {
+            sha3::shake128(data, out.as_mut_slice());
+        } else {
+            sha3::shake256(data, out.as_mut_slice());
+        }
+        Some(out)
+    }
+
+    /// Through `KeccakState`, new or used before, as `mode` says.
+    pub fn streamed(mode: u8, function: u8, chunks: &[Vec<u8>], sizes: &[usize]) -> Option<Vec<u8>> {
+        let mut state = if function == SHA3_224 {
+            KeccakState::sha3_224()
+        } else if function == SHA3_256 {
+            KeccakState::sha3_256()
+        } else if function == SHA3_384 {
+            KeccakState::sha3_384()
+        } else if function == SHA3_512 {
+            KeccakState::sha3_512()
+        } else if function == SHAKE128 {
+            KeccakState::shake128()
+        } else {
+            KeccakState::shake256()
+        };
+        let digest: usize = if function == SHA3_224 {
+            28
+        } else if function == SHA3_256 {
+            32
+        } else if function == SHA3_384 {
+            48
+        } else if function == SHA3_512 {
+            64
+        } else {
+            0
+        };
+
+        if mode != STREAM {
+            // 150 bytes: 3, 10, 17, and so on, mod 256.
+            let mut junk = Vec::new();
+            let mut byte: u8 = 3;
+            let mut count: usize = 0;
+            while count < 150 {
+                junk.push(byte);
+                byte = byte.wrapping_add(7);
+                count += 1;
+            }
+            state.append(junk.as_slice());
+            let mut out = [0u8; 13];
+            if mode == AFTER_WIPE {
+                state.extract(&mut out, true);
+            } else if mode == AFTER_SQUEEZE {
+                state.extract(&mut out, false);
+            } else {
+                state.reset();
+            }
+        }
+
+        for chunk in chunks {
+            state.append(chunk.as_slice());
+        }
+        let mut all = Vec::new();
+        if digest > 0 {
+            if !sizes.is_empty() {
+                return None;
+            }
+            let mut out = vec![0u8; digest];
+            state.extract(out.as_mut_slice(), true);
+            all.extend_from_slice(out.as_slice());
+        } else {
+            for &size in sizes {
+                let mut out = vec![0u8; size];
+                state.extract(out.as_mut_slice(), false);
+                all.extend_from_slice(out.as_slice());
+            }
+        }
+        Some(all)
+    }
+}
+
+fn mode_of(word: &[u8]) -> Option<u8> {
+    if text::same(word, b"once") {
+        Some(hashing::ONCE)
+    } else if text::same(word, b"stream") {
+        Some(hashing::STREAM)
+    } else if text::same(word, b"after-wipe") {
+        Some(hashing::AFTER_WIPE)
+    } else if text::same(word, b"after-squeeze") {
+        Some(hashing::AFTER_SQUEEZE)
+    } else if text::same(word, b"after-reset") {
+        Some(hashing::AFTER_RESET)
+    } else {
+        None
+    }
+}
+
+fn function_of(word: &[u8]) -> Option<u8> {
+    if text::same(word, b"sha3_224") {
+        Some(hashing::SHA3_224)
+    } else if text::same(word, b"sha3_256") {
+        Some(hashing::SHA3_256)
+    } else if text::same(word, b"sha3_384") {
+        Some(hashing::SHA3_384)
+    } else if text::same(word, b"sha3_512") {
+        Some(hashing::SHA3_512)
+    } else if text::same(word, b"shake128") {
+        Some(hashing::SHAKE128)
+    } else if text::same(word, b"shake256") {
+        Some(hashing::SHAKE256)
+    } else {
+        None
+    }
+}
+
+/// The line to print for one line of input, or None if it is malformed.
+fn answer(line: &[u8]) -> Option<Vec<u8>> {
+    let mut text = line;
+    if !text.is_empty() && text[text.len() - 1] == b'\n' {
+        text = text.split_at(text.len() - 1).0;
+    }
+    if text.is_empty() {
+        return Some(Vec::new());
+    }
+    let fields = text::split(text, b' ');
+    if fields.len() != 3 && fields.len() != 4 {
+        return None;
+    }
+    let mode = match mode_of(fields[0].as_slice()) {
+        Some(m) => m,
+        None => return None,
+    };
+    let function = match function_of(fields[1].as_slice()) {
+        Some(f) => f,
+        None => return None,
+    };
+    let mut chunks = Vec::new();
+    if text::same(fields[2].as_slice(), b"-") {
+        chunks.push(Vec::new());
+    } else {
+        for part in text::split(fields[2].as_slice(), b':') {
+            match text::unhex(part.as_slice()) {
+                Some(bytes) => chunks.push(bytes),
+                None => return None,
+            }
+        }
+    }
+    let mut sizes = Vec::new();
+    if fields.len() == 4 {
+        for part in text::split(fields[3].as_slice(), b',') {
+            match text::number(part.as_slice()) {
+                Some(n) => sizes.push(n),
+                None => return None,
+            }
+        }
+    }
+    let output = if mode == hashing::ONCE {
+        if chunks.len() != 1 {
+            return None;
+        }
+        hashing::one_shot(function, chunks[0].as_slice(), sizes.as_slice())
+    } else {
+        hashing::streamed(mode, function, chunks.as_slice(), sizes.as_slice())
+    };
+    match output {
+        Some(bytes) => Some(text::hex_line(bytes.as_slice())),
+        None => None,
+    }
+}
+
+/// Standard input and output.
+mod serving {
+    use std::io::{self, BufWriter, Write};
+
+    /// Answers each line until the input ends. Ok(false) if a line was malformed.
+    #[unconfined]
+    pub fn serve() -> io::Result<bool> {
+        let input = io::stdin();
+        let mut output = BufWriter::new(io::stdout());
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if input.read_line(&mut line)? == 0 {
+                break;
+            }
+            match super::answer(line.as_bytes()) {
+                Some(text) => output.write_all(text.as_slice())?,
+                None => {
+                    output.flush()?;
+                    return Ok(false);
+                }
+            }
+        }
+        output.flush()?;
+        Ok(true)
+    }
+}
+
+#[unconfined]
+fn main() -> u8 {
+    match serving::serve() {
+        Ok(true) => 0,
+        Ok(false) => 2,
+        Err(_) => 1,
+    }
+}

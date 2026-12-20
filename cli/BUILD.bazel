@@ -1,7 +1,7 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary")
 
-# A test driver, not part of what is proved: reads requests on stdin and prints digests.
-# Built without proofs and at O3, as references/large.md suggests for testing.
+# The test driver, as a proved program: its verdict covers it and what it calls in //sha3
+# and //keccak, down to the executable. It reads requests on stdin and prints digests.
 rattle_binary(
     name = "sha3cli",
     deps = [
@@ -9,6 +9,5 @@ rattle_binary(
         "@rattle//library/std",
     ],
     o3 = True,
-    proved = False,
     whole_program = True,
 )
