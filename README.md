@@ -12,12 +12,13 @@ contracts are proved of its MIR, and some checks run only on a whole program, so
 once a proved program uses them (the threat model's
 ["Unlinked libraries"](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#known-holes)).
 The test driver, `cli/sha3cli`, is such a program. It calls every public function of `sha3`,
-and gets a verdict: Rattle's
+and gets a verdict. Its MIR is proved with the libraries' contracts holding at every call it
+makes, and its executable refines its MIR: Rattle's
 [guarantee](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-a-verified-build-guarantees)
-that every run of its executable has no undefined behavior, for any input, with every call
-into `sha3` and `keccak` meeting its contract. That executable is the one that the tests run.
-The driver promises nothing about what it prints, since the sponge has no functional contract
-yet: the tests check that.
+is that every run of the executable has no undefined behavior, for any input (it may still
+abort if it runs out of a resource such as stack). That executable is the one that the tests
+run. The driver promises nothing about what it prints, since the sponge has no functional
+contract yet: the tests check that.
 
 The claims count the same way for any other proved Rattle program that calls these
 libraries. Rust or C code that calls them links a build for which Rattle checks no proof.
@@ -30,7 +31,7 @@ libraries. Rust or C code that calls them links a build for which Rattle checks 
 | All of `keccak` and `sha3` is `#[total]`: no panic, every index in bounds, no overflow, every loop terminates. `KeccakState` keeps its invariants (the rate is a whole number of lanes below 200 bytes, and the index stays within the rate) | **Proved** | `sha3/src/sponge.rt`, `sha3/proofs/` |
 | The twin (FIPS 202 in AnTT, transliterated from SymCrypt's Lean spec) gives NIST's answers on 23 CAVP vectors: all six functions, messages around each rate and past two blocks, up to 547 bytes, and SHAKE256 output past one block | **Proved**, by `refl`: AnTT's kernel runs the twin | `fips202/kats/` |
 | The twin says what FIPS 202 says | **Reviewed** line by line | [docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md) |
-| Every run of the test driver's executable has no undefined behavior, for any input, and every call that it makes into `sha3` and `keccak` meets its contract | **Proved**: the driver's verdict | `cli/` |
+| The test driver's MIR meets the contract of every call it makes into `sha3` and `keccak`, and every run of its executable, which refines that MIR, has no undefined behavior, for any input | **Proved**: the driver's verdict | `cli/` |
 | The sponge (`append`, `extract`, `reset`, padding) and the one-shot functions (`sha3_224/256/384/512`, `shake128/256`) give FIPS 202's output | **Tested only**: no functional contract yet | `tests/` |
 
 The tests are:
