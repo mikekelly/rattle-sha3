@@ -8,8 +8,8 @@ definition was then read against FIPS 202 (August 2015), with the results below.
 Evidence beyond the reading:
 
 - 23 NIST CAVP vectors are theorems about the twin, proved by `refl` (`fips202/kats/`). They
-  cover all six functions: the empty message, messages one byte below and at each rate, just
-  past two blocks (SHA3-256, SHA3-512 and SHAKE128), and a 547-byte SHA3-256 message, just
+  cover all six functions: the empty message; messages one byte below the rate (SHA3-224,
+  SHA3-256 and SHA3-512) and exactly at it (all but SHA3-224); messages just past two blocks (SHA3-256, SHA3-512 and SHAKE128), and a 547-byte SHA3-256 message, just
   over four blocks. Longer messages meet AnTT's default step limit. SHAKE256 output reaches
   250 bytes, past one block. NIST has no SHAKE128 output longer than 140 bytes, below its
   168-byte rate, so only the differential tests squeeze SHAKE128 past one block.
@@ -59,7 +59,7 @@ Evidence beyond the reading:
 1. **Squeezing is bounded by a count of steps.** Lean's `SPONGE.squeeze` recurses until
    `d ≤ |Z|`, with termination proved well-founded. AnTT accepts only structural recursion, so
    `SPONGE_squeeze` takes d steps of fuel. Each step adds r ≥ 1 bits, so d steps always
-   suffice, and with no fuel left it returns `Trunc d Z`, as Step 8 does. Like Lean's, it applies
+   suffice, and with no fuel left it returns `Trunc d Z`, as step 9 of Algorithm 8 does. Like Lean's, it applies
    f once more after the last block it uses, which changes no output.
 2. **Lengths are not in the types,** as described under Conventions. Lean's proof obligations
    for lengths (`padLen_dvd`, `blocks_bound`) have no counterpart, because the twin never needs

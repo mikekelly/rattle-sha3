@@ -44,7 +44,8 @@ The contracts, from `sha3/src/lib.rt` and `sha3/src/sponge.rt`:
 Each method also ensures that the rate and the padding byte are kept. So `append` after
 `extract` without a wipe starts a new message, as SymCrypt's comment says, and `extract`
 called again goes on with the same output stream. On a SHA-3 state, `extract` of the digest's
-size gives the digest; longer, it gives more of KECCAK[c], which is not SHA-3.
+size, starting at output position zero (a new, reset or wiped state, or one only appended to
+since), gives the digest; longer, it gives more of KECCAK[c], which is not SHA-3.
 
 `sha3/specs/Lemmas/Output.antt` proves, from the twin alone:
 
@@ -132,9 +133,8 @@ bytes written so far.
 
 ## Planted bugs
 
-Each of these is memory-safe, so the safety proof alone let it through, and each changes the
-output. With the functional contracts, `bazel build //sha3` refuses every one (checked by hand,
-then reverted):
+Each of these is memory-safe and changes the output. With the functional contracts,
+`bazel build //sha3` refuses every one (checked by hand, then reverted):
 
 | Bug | Where the build stops |
 |---|---|
@@ -147,14 +147,19 @@ then reverted):
 | `extract` goes on from a used-up block without permuting it | `extract`'s first loop invariant |
 | `extract_lanes` skips a lane after it permutes (index 8 instead of 0) | `extract_lanes`'s loop invariant |
 
-The first two used to build: the tests caught the first, and only the state-reuse requests of
-`tests/differential.py` caught the second.
+The first two were checked against the safety proof alone, as published at 15f6bf6, and built
+there: the tests caught the first, and only the state-reuse requests of `tests/differential.py`
+caught the second. The others were not checked against that revision, and some of them, such as
+the lane skipped after a permutation, may break the safety proof's own invariants
+(`lane_index * 8 ≡ state_index`) as well; they show what the functional proof refuses, not
+what it adds over the safety proof.
 
 ## What is not proved
 
 - That `wipe` or `Drop` clears memory in a way that survives optimization. Rattle makes no such
   claim, and nothing tests it.
-- `init` (crate-private and unused) has no functional contract.
+- `init` and `zero_append_block` (both crate-private and unused by the public hashing path) have
+  no functional contract.
 - The test driver promises nothing about what it prints. The tests check that it prints what
   the proved functions give.
 - Timing. Rattle makes no claims about it.
