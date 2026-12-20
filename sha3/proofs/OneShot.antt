@@ -2,14 +2,14 @@ from RattleGenerated.Prelude use ThisTarget
 mod OneShot ⦃this_target : ThisTarget⦄ where
 
 -- The one-shot functions: a new state, one `append`, one `extract` of the digest's length
--- (or of the output's, for SHAKE), and the twin's function by Output.antt.
+-- (or of the output's, for SHAKE), and the twin's function by specs/Lemmas/Output.antt.
 
 from Rattle.sha3.crate.needs use
     sha3_224-returns-goal, sha3_256-returns-goal, sha3_384-returns-goal, sha3_512-returns-goal, shake128-returns-goal,
     shake256-returns-goal
-from Rattle.sha3.crate.proofs.Output use
-    output-sha3_224, output-sha3_256, output-sha3_384, output-sha3_512, output-shake128, output-shake256
 from Rattle.sha3.specs.Sponge use output
+from Rattle.sha3.specs.Lemmas.Output use
+    output-sha3_224, output-sha3_256, output-sha3_384, output-sha3_512, output-shake128, output-shake256
 from RattleGenerated.Prelude use [], inl, length, refl, ◌+◌, ◌≡◌
 from std.Path use ap, ap₂, ◌∙◌
 

@@ -1,5 +1,5 @@
 -- The sponge on bytes, as the code runs it: whole blocks of R bytes, a last block padded at
--- the byte level, and an output stream read a byte at a time. proofs/Output.antt proves that
+-- the byte level, and an output stream read a byte at a time. Lemmas/Output.antt proves that
 -- it is FIPS 202's SPONGE, so that `output` below is FIPS 202's KECCAK[c] on the bits of the
 -- message with its domain bits. These are the terms of the sponge's contracts.
 --

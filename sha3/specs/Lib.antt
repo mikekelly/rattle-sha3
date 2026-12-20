@@ -1,5 +1,6 @@
--- What the contracts of src/ name, as `specs.NAME`.
+-- What the contracts of src/ name, as `specs.NAME`, and lemmas about them.
 pub mod Sponge
 pub mod State
+pub mod Lemmas
 pub from Sponge use *
 pub from State use *

@@ -1,7 +1,7 @@
--- The byte sponge of specs/Sponge.antt is FIPS 202's SPONGE: `output` reads, byte by byte,
--- the stream that squeezing `absorbed` gives, and longer outputs extend shorter ones. And
--- the six functions of the twin are `output` at their rates, padding bytes and lengths.
--- Lemmas that cite no goal, on the twin's definitions alone.
+-- The byte sponge of Sponge.antt is FIPS 202's SPONGE: `output` reads, byte by byte, the
+-- stream that squeezing `absorbed` gives, longer outputs extend shorter ones, and the six
+-- functions of FIPS 202 are `output` at their rates, padding bytes and lengths. Lemmas on the
+-- twin's definitions alone, which a program that streams through a `KeccakState` can cite.
 
 from Prim.Native.Nat use bit_xor, min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from native.Bits use test_bit, test_bit-bit_xor, test_bit-two-pow, test_bit_def, two-pow-pos, zero-test_bit
@@ -18,10 +18,11 @@ from std.List use List, [], append_assoc, foldl, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
 from Rattle.fips202.specs.Fips202 use
-    KECCAK_f, KECCAK_p, SHA3_224, SHA3_256, SHA3_384, SHA3_512, SHAKE128, SHAKE256, SPONGE_absorb,
+    KECCAK_f, KECCAK_p, SPONGE_absorb,
     SPONGE_squeeze, Trunc, b, bit, bitsToBytes, bits_xor, blocks, byte_at, bytesToBits, hashSuffix,
-    indices, lane, of_fn, pad10*1, padLen_j, rounds, sha3_224, sha3_256, sha3_384, sha3_512, shake128,
-    shake256, stringToState, w, xofSuffix, xor_bit, zero_extend
+    indices, lane, of_fn, pad10*1, padLen_j, rounds, stringToState, w, xofSuffix, xor_bit, zero_extend,
+    SHA3_224, SHA3_256, SHA3_384, SHA3_512, SHAKE128, SHAKE256, sha3_224, sha3_256, sha3_384, sha3_512, shake128,
+    shake256
 from Rattle.sha3.specs.Sponge use absorb, absorbed, domain, iterate, out_byte, output, padded, padding, xin, zeros
 
 -- ── Lists made by of_fn ───────────────────────────────────────────────────────────────────
