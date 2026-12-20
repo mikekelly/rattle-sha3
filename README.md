@@ -19,8 +19,8 @@ executable corresponds to a fair run of its MIR, unless the process is killed). 
 [guarantee](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-a-verified-build-guarantees)
 is that every run of the executable has no undefined behavior, for any input (it may still
 abort if it runs out of a resource such as stack). That executable is the one that the tests
-run. The driver promises nothing about what it prints, since the sponge has no functional
-contract yet: the tests check that.
+run. The driver itself promises nothing about what it prints, since printing is outside its
+contracts; the tests check that it prints what the proved functions give.
 
 The claims count the same way for any other proved Rattle program that calls these
 libraries. Rust or C code that calls them links a build for which Rattle checks no proof.
@@ -30,11 +30,13 @@ libraries. Rust or C code that calls them links a build for which Rattle checks 
 | `keccak::keccak_permute` computes FIPS 202's KECCAK-f[1600] on the 1600 bits of the state: `to_bits p_state.new ≡ fips.KECCAK_f (to_bits p_state.old)` | **Proved** | `keccak/src/lib.rt`, `keccak/proofs/` |
 | Each step of Keccak-f (θ, ρ, π, χ, ι, a round) computes its lane-level code twin, and so FIPS 202's step on the bits | **Proved** | `keccak/specs/Keccak.antt`, `keccak/proofs/Steps.antt` |
 | SymCrypt's 24 ι round constants equal those of FIPS 202's Algorithm 5, as 64-bit numbers. The ρ step, with SymCrypt's table of offsets, equals FIPS 202's ρ (Algorithm 2), which fixes the 24 offsets that it uses. Entry 0, for lane (0, 0), is never used, since that lane is not rotated | **Proved**, by computation in the step lemmas | `keccak/proofs/Steps.antt` |
-| All of `keccak` and `sha3` is `#[total]`: no panic, every index in bounds, no overflow, every loop terminates. `KeccakState` keeps its invariants (the rate is a whole number of lanes below 200 bytes, and the index stays within the rate) | **Proved** | `sha3/src/sponge.rt`, `sha3/proofs/` |
+| All of `keccak` and `sha3` is `#[total]`: no panic, every index in bounds, no overflow, every loop terminates. `KeccakState` keeps its invariants (the rate is a whole number of lanes below 200 bytes, the index stays within the rate, and the padding byte is SHA-3's or SHAKE's) | **Proved** | `sha3/src/sponge.rt`, `sha3/proofs/` |
+| The one-shot functions compute the twin's byte-level functions, for every input: `sha3_224(data, output)` ensures `output.new ≡ fips.sha3_224 data.now`, and likewise `sha3_256`, `sha3_384` and `sha3_512`; `shake128(data, output)` ensures `output.new ≡ fips.shake128 data.now (length output.old)`, and likewise `shake256` | **Proved** | `sha3/src/lib.rt`, `sha3/proofs/OneShot.antt` |
+| The streaming sponge. `KeccakState::sha3_256()` (and the other five constructors) ensures `specs.Absorbed result []`, with its rate and padding byte (`136` and `6`; SHAKE's is `31`). `reset` ensures `specs.Absorbed self.new []`. `append(data)` ensures `specs.Absorbed self.old m → specs.Absorbed self.new (m ++ data.now)` for every `m`, and, after squeezing without a wipe, `specs.Squeezed self.old m j → specs.Absorbed self.new data.now`. `extract(output, wipe)` ensures `specs.Holds self.old m j → output.new ≡ drop j (specs.output self.old.input_block_size self.old.padding_value m (j + length output.old))`, and `specs.Squeezed self.new m (j + length output.old)` unless `wipe`, and `specs.Absorbed self.new []` if `wipe`. All of them keep the rate and the padding byte | **Proved** | `sha3/src/sponge.rt`, `sha3/specs/`, `sha3/proofs/` |
+| `specs.output R p m n` (the first `n` bytes of `bitsToBytes (KECCAK (1600 − 8R) (bytesToBits m ++ domain p) (8n))`) is what FIPS 202's sponge squeezes, a byte at a time; longer outputs extend shorter ones (`output-prefix`); and at the six variants' rates and padding bytes it is the twin's `sha3_224` … `shake256` (`output-sha3_256 : output 136 6 m 32 ≡ sha3_256 m`, `output-shake256 : output 136 31 m n ≡ shake256 m n`, …) | **Proved** | `sha3/specs/Lemmas/Output.antt` |
 | The twin (FIPS 202 in AnTT, transliterated from SymCrypt's Lean spec) gives NIST's answers on 23 CAVP vectors: all six functions, messages around each rate and past two blocks, up to 547 bytes, and SHAKE256 output past one block | **Proved**, by `refl`: AnTT's kernel runs the twin | `fips202/kats/` |
 | The twin says what FIPS 202 says | **Reviewed** line by line | [docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md) |
 | The test driver's MIR meets the contract of every call it makes into `sha3` and `keccak`, and every run of its executable, which refines that MIR, has no undefined behavior, for any input | **Proved**: the driver's verdict | `cli/` |
-| The sponge (`append`, `extract`, `reset`, padding) and the one-shot functions (`sha3_224/256/384/512`, `shake128/256`) give FIPS 202's output | **Tested only**: no functional contract yet | `tests/` |
 
 The tests are:
 
@@ -51,11 +53,14 @@ The tests are:
   agree.
 - Planted bugs, by hand during development (the patches are not in this repository). Four
   bugs in Keccak-f, in the code and its code twin alike, each failed the build. Four bugs in
-  the sponge that broke safety failed the build. Four sponge bugs that changed the output
-  failed the tests. A wrong byte offset in `extract_byte`, which is memory-safe, still built:
-  the sponge's functional correctness rests on the tests. Likewise a `reset` that leaves the
-  state uncleared still builds; the state-reuse requests in `tests/differential.py` fail it
-  (1,175 of 4,000), and the NIST tests, which never reuse a state, pass it.
+  the sponge that broke safety failed the build. Before the sponge had functional contracts,
+  a wrong byte offset in `extract_byte` and a `reset` that leaves the state uncleared, both
+  memory-safe, still built, and only the tests caught them. With the contracts, the build
+  refuses both, and six more memory-safe bugs that change the output: the padding's last bit
+  at bit 62 of its lane instead of 63; SHA-3's padding byte set to SHAKE's `0x1f`; a byte
+  shifted into the next byte's place in `append_bytes`; two bytes swapped in `load_lane`;
+  `extract` going on from a used-up block without permuting it; and `extract_lanes` skipping a
+  lane after it permutes. [docs/PROOFS.md](docs/PROOFS.md) lists them.
 - A planted bug in the driver: without its check that hex has an even length, its verdict
   build fails, since `unhex` could then read past the end.
 
@@ -69,12 +74,12 @@ optimization.
 | `fips202/specs/Fips202.antt` | The twin: FIPS 202 in AnTT, the specification that the functional contracts cite |
 | `fips202/kats/` | NIST vectors as theorems about the twin (generated by `tools/antt_kats.py`), checked with `antt` alone |
 | `keccak/` | Keccak-f[1600] (from SymCrypt's `sha3_impl.rs`), its lane-level code twin in `specs/`, and the proofs |
-| `sha3/` | The sponge (`KeccakState`) and the SHA-3 and SHAKE functions (from `sha3_impl.rs`, `sha3_variants.rs` and `shake_variants.rs`) |
+| `sha3/` | The sponge (`KeccakState`) and the SHA-3 and SHAKE functions (from `sha3_impl.rs`, `sha3_variants.rs` and `shake_variants.rs`), the sponge on bytes that their contracts cite (`specs/`), and its proof against the twin (`specs/Lemmas/`) |
 | `cli/` | The test driver: a proved program, whose verdict covers the executable that the tests run |
 | `tests/` | The NIST and differential tests |
 | `testdata/nist/` | NIST's CAVP vector archives, with their hashes |
 | `tools/` | The NIST vector reader and the generators of `fips202/kats/` and `keccak/proofs/Steps.antt` |
-| `docs/` | The review of the twin against FIPS 202, and the changes from SymCrypt's Rust |
+| `docs/` | The review of the twin against FIPS 202, the changes from SymCrypt's Rust, and how the sponge's proof goes ([docs/PROOFS.md](docs/PROOFS.md)) |
 
 ## Building and testing
 
@@ -114,12 +119,18 @@ To regenerate the generated files, run `python3 -I tools/antt_kats.py` and
 
 To believe the proved claims, read:
 
-- the contracts in `keccak/src/lib.rt`;
+- the contracts in `keccak/src/lib.rt`, and the public contracts in `sha3/src/lib.rt` and
+  `sha3/src/sponge.rt`;
 - the twin, `fips202/specs/Fips202.antt`, against FIPS 202 ([docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md)
   is our reading of it);
 - in `keccak/specs/Keccak.antt`, the representation: `lane` near the top, and `lane_bits`,
   `to_bits` and `to_state` at the end. They say which of FIPS 202's 1600 bits each bit of each
   lane is;
+- for the streaming claims, `output` and `domain` in `sha3/specs/Sponge.antt` (one line each),
+  and the statements of `output-prefix` and the six `output-*` lemmas in
+  `sha3/specs/Lemmas/Output.antt`. `Absorbed`, `Squeezed` and `Holds` (`sha3/specs/State.antt`)
+  need no trust for a program that starts from a constructor or `reset`: they are what the
+  methods hand on to each other, and the program's claim is about `output`;
 - for the safety claims, the contracts and ghost fields in `sha3/src/sponge.rt`. The public API
   (`append`, `extract`, `reset`, the constructors and the one-shot functions) has no
   preconditions. The `requires` clauses are on crate-private steps, and are proved at every

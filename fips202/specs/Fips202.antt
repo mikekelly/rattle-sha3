@@ -1,7 +1,7 @@
 -- FIPS 202: the SHA-3 hash functions and the SHAKE extendable-output functions.
 --
 -- This is the specification that the functional contracts in this repository cite: those
--- of keccak, since the sponge's contracts are about safety only. It is a
+-- of keccak, and those of sha3 through sha3/specs/Sponge.antt. It is a
 -- transliteration of SymCrypt's Lean specification, SymCRust/lean/Spec/SHA3/Spec.lean, on
 -- the feature/verifiedcrypto branch at commit c2e575a (Copyright (c) Microsoft Corporation,
 -- MIT licence; see NOTICE), reviewed line by line against FIPS 202 (August 2015). Section and

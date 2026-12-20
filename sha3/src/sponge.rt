@@ -4,12 +4,21 @@
 
 //! The sponge as a stream: `append` absorbs bytes, `extract` pads once and then squeezes.
 //!
-//! What SymCrypt's `debug_assert!`s check at run time, this states and proves: two ghost
+//! What a state holds is stated by `specs.Absorbed st m` (it has absorbed the message `m`,
+//! and not padded it) and `specs.Squeezed st m j` (it has padded `m` and given the first `j`
+//! bytes of its output); `specs.Holds st m j` is either, with `j = 0` while absorbing. The
+//! constructors and `reset` give `Absorbed st []`, `append` adds its bytes to the message (or,
+//! after squeezing without a wipe, starts a new one with them), and `extract` gives the next
+//! bytes of `specs.output`, which is FIPS 202's KECCAK[c] on the message and the domain bits
+//! (specs/Sponge.antt, proved equal to the twin's SPONGE in specs/Lemmas/Output.antt).
+//!
+//! What SymCrypt's `debug_assert!`s check at run time, this states and proves: three ghost
 //! fields are invariants of every `KeccakState`, and the private steps `requires` the rest.
 //! `append_byte` and `extract_byte` take the two fields that they change, rather than
 //! `&mut self`, because in the middle of `append` the index may reach the rate for a moment,
 //! which the invariant rules out at the end of each method. Its iterator over
-//! `chunks_exact` is a loop over indices.
+//! `chunks_exact` is a loop over indices. `extract`'s buffer is `output`, not SymCrypt's
+//! `result`, since a clause's `result` is the value that a function returns.
 
 use keccak::{keccak_permute, Keccak1600};
 

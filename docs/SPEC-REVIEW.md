@@ -69,7 +69,8 @@ Evidence beyond the reading:
 4. **RawSHAKE128 and RawSHAKE256 (§6.3) are left out,** since nothing uses them.
 5. **The incremental sponge (Lean's `XOF.lean`) is not transliterated.** It is not a FIPS 202
    construct; SymCrypt uses it to bridge to its streaming code. The functional proof of the
-   sponge would need something like it.
+   sponge uses its own: the sponge on bytes in `sha3/specs/Sponge.antt`, proved equal to the
+   twin's `SPONGE` in `sha3/specs/Lemmas/Output.antt`, so it needs no review.
 6. **KECCAK-p is right only for n_r ≤ 24.** FIPS 202 allows more rounds: KECCAK-p[1600, 30]
    runs iᵣ from −6 to 23. The twin's round index is a natural number, so 12 + 2ℓ − n_r stops at
    0 and its 30 rounds run from 0 to 29. Lean's text runs 0 to 23. The three give different

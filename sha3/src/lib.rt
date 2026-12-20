@@ -7,6 +7,11 @@
 //! SymCrypt picks a variant through traits with associated constants and const generics.
 //! Here each variant is a constructor of `KeccakState` with its rate and padding byte, and
 //! the one-shot functions follow `OneShotSha3::hash` and `OneShotShake::xof`.
+//!
+//! The one-shot functions are proved to compute the twin's (`fips202/specs/Fips202.antt`), and
+//! the constructors to give a state that has absorbed nothing, whose output is the twin's
+//! KECCAK[c] at their rate and padding byte: `specs.output 136 31 m n` is `fips.shake256 m n`
+//! by `output-shake256` in `specs/Lemmas/Output.antt`, and so on for the others.
 
 #![targets("x86_64-linux")]
 #![total]

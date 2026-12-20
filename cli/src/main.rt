@@ -1,6 +1,7 @@
 //! A test driver for `sha3`, as a proved program: its verdict covers this file and every
-//! function of `sha3` and `keccak` that it calls, down to the executable. It promises nothing
-//! about its output, since the sponge has no functional contract yet: the tests check that.
+//! function of `sha3` and `keccak` that it calls, down to the executable, with their
+//! functional contracts holding at every call. It promises nothing about what it prints,
+//! since printing is outside its contracts: the tests check that.
 //!
 //! Each line of input is `MODE FUNCTION CHUNKS [OUTPUT]`:
 //! - MODE is how the message is hashed:
