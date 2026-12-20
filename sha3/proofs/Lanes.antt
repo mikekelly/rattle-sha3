@@ -29,7 +29,7 @@ from RattleGenerated.Prelude use Some
 from native.List use get_elem?
 from Rattle.sha3.specs.Lemmas.Output use
     bit-bytesToBits, bit-xin, byte_at-of-bits, get_or-of_fn, length-KECCAK_f, length-of_fn, length-xin,
-    output-at, output-length, padding-bit
+    eqb-iff, output-at, output-length, padding-bit
 
 -- ── Bits ──────────────────────────────────────────────────────────────────────────────────
 
@@ -487,15 +487,6 @@ lane-bytes d c w h hw =
        ∙ sym (ap (λ x. test_bit x (z % 8)) (get_or-take 8 (drop (8 * c) d) (z / 8) 0 (omega hz) ∙ get_or-drop (8 * c) d (z / 8) 0)))
 
 -- ── Padding ───────────────────────────────────────────────────────────────────────────────
-
--- Equal truth, equal test.
-pub eqb-iff : (a c e f : ℕ) → (a ≡ c → e ≡ f) → (e ≡ f → a ≡ c) → eqb a c ≡ eqb e f
-eqb-iff a c e f to fro =
-    let cases : (a ≡ c) ⊎ (a ≢ c) = omega in
-    elim cases [
-      | inl h ↦ (eqb-eq-true_iff a c).1 h ∙ sym ((eqb-eq-true_iff e f).1 (to h))
-      | inr h ↦ (eqb-eq-false_iff a c).1 h ∙ sym ((eqb-eq-false_iff e f).1 (λ q. h (fro q)))
-    ]
 
 -- The top bit of the block's last lane, as the code sets it: bit 8R − 1 of the state.
 pub put-top : (R n : ℕ) → 0 < R → R ≤ 200 → R % 8 ≡ 0 → n < 1600 →

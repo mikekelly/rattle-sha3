@@ -301,7 +301,8 @@ bytesToBits-append A B =
         (take-bytesToBits (length A) (A ++ B) ∙ ap bytesToBits (take_left A B))
         (drop-bytesToBits (length A) (A ++ B) ∙ ap bytesToBits (drop_left A B))
 
-eqb-iff : (a c d e : ℕ) → ((a ≡ c) → (d ≡ e)) → ((d ≡ e) → (a ≡ c)) → eqb a c ≡ eqb d e
+-- Equal truth, equal test.
+pub eqb-iff : (a c d e : ℕ) → ((a ≡ c) → (d ≡ e)) → ((d ≡ e) → (a ≡ c)) → eqb a c ≡ eqb d e
 eqb-iff a c d e f g =
     let cases : (a ≡ c) ⊎ (a ≢ c) = elim (eqb a c) as (λ x. eqb a c ≡ x → (a ≡ c) ⊎ (a ≢ c)) [
         | true ↦ λ h. inl ((eqb-eq-true_iff a c).0 h)
