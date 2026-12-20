@@ -1,7 +1,7 @@
 #!/bin/bash
 # Local copy of bootstrap.sh that stops after stage 3 (a dev-built full compiler).
 # Stages 4-5 only rebuild the compiler at O3 and check byte-for-byte reproducibility;
-# the rattle-crypto pilot does not need them.
+# checking proofs does not need them.
 set -euo pipefail
 cd "$(dirname "$0")"
 source bootstrap/steps.sh

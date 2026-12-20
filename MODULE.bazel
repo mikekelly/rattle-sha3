@@ -1,6 +1,6 @@
-"""rattle-crypto: verified cryptography in Rattle, starting with SHA-3 (FIPS 202)."""
+"""rattle-sha3: SHA-3 and SHAKE (FIPS 202) in Rattle, ported from SymCrypt."""
 
-module(name = "rattle_crypto")
+module(name = "rattle_sha3")
 
 bazel_dep(name = "rattle")
 local_path_override(

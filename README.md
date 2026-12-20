@@ -1,9 +1,10 @@
-# rattle-crypto
+# rattle-sha3
 
-A pilot that measures how fast verified Rust cryptography can be ported to
-[Rattle](https://github.com/anthropics/rattle) and re-proved in AnTT, Rattle's proof assistant.
-It ports SHA-3 and SHAKE (FIPS 202) from Microsoft SymCrypt's Lean-verified Rust (the
-`feature/verifiedcrypto` branch), as the first step towards ML-KEM-768.
+SHA-3 and SHAKE (FIPS 202) in [Rattle](https://github.com/anthropics/rattle), ported from
+Microsoft SymCrypt's Lean-verified Rust (the `feature/verifiedcrypto` branch) and re-proved in
+AnTT, Rattle's proof assistant. It was built as a pilot measuring how fast verified Rust
+cryptography can be ported to Rattle. ML-KEM-768 would be a separate repository that uses this
+one for SHAKE.
 
 [docs/REPORT.md](docs/REPORT.md) is the pilot's report: how long each stage took, how many proof
 lines each line of code needed, what made Rust-to-Rattle hard, and whether to port ML-KEM next.
@@ -81,11 +82,14 @@ a community build of the compiler. It is byte-identical to one built from Rattle
 
 ## Licences
 
+This repository is under the MIT License ([LICENSE](LICENSE)), except for material from other
+projects, which keeps its own licence. [NOTICE](NOTICE) lists the sources.
+
 - Files ported from SymCrypt keep SymCrypt's MIT licence, and say so in their headers:
   `keccak/src/lib.rt`, `sha3/src/sponge.rt` and `sha3/src/lib.rt`, and in substance
   `fips202/specs/Fips202.antt`, which transliterates SymCrypt's Lean specification. The licence
-  text is in [third_party/symcrypt/LICENSE.txt](third_party/symcrypt/LICENSE.txt), and
-  [NOTICE](NOTICE) lists the sources.
-- `MODULE.bazel` repeats Rattle's Rust toolchain settings (Apache-2.0).
+  text is in [third_party/symcrypt/LICENSE.txt](third_party/symcrypt/LICENSE.txt).
+- `MODULE.bazel` and `.bazelrc` repeat Rattle's settings, and `tools/rattle-bootstrap/` adapts
+  Rattle's `bootstrap.sh`. These keep Rattle's Apache-2.0 licence
+  ([third_party/rattle/LICENSE.txt](third_party/rattle/LICENSE.txt)).
 - The NIST vectors are works of the US government.
-- No licence has been chosen yet for the rest of this repository.

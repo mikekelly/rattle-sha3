@@ -8,7 +8,7 @@ Copies of Rattle's `bootstrap.sh` (Apache-2.0, Anthropic), split in two. Put the
 - `bootstrap-finish.sh` then builds stages 4 and 5. They must match byte for byte, and the
   script prints the result's SHA-256 beside the community build's (docs/TOOLCHAIN.md).
 
-On ultrapwnbox they ran as:
+On the shared build host they ran as:
 
     JOBS=6 CARGO_BUILD_JOBS=8 nice -n 19 ionice -c3 taskset -c 24-31 bash ./bootstrap-dev.sh
 

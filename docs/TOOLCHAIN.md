@@ -51,7 +51,7 @@ The community compiler runs only inside a KVM virtual machine, `rattle-vm`, unde
 - **Small:** 8 vCPUs pinned to host cores 16 to 23, 16 GiB of memory, an 80 GiB disk, and the
   QEMU process at the lowest priority (`nice` 19), since the host also runs CI.
 - LXD has a storage pool and no managed network. Its Bazel settings are in the VM's
-  `~/code/rattle-crypto/user.bazelrc` (`--repository_cache` and `--vendor_dir`), outside this
+  `~/code/rattle-sha3/user.bazelrc` (`--repository_cache` and `--vendor_dir`), outside this
   repository.
 
 To recreate it: install the LXD snap, run `lxd init` with a storage pool only, and run

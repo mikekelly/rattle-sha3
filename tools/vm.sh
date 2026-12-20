@@ -22,10 +22,10 @@ fi
 tar -C "$root" --exclude=.git --exclude=user.bazelrc --exclude='./bazel-*' -cf - . |
   lxc exec "$vm" --user 1000 --group 1000 --env HOME=/home/ubuntu -- bash -c '
     set -e
-    stage=$HOME/.sync/rattle-crypto
-    rm -rf "$stage" && mkdir -p "$stage" "$HOME/code/rattle-crypto" && tar --warning=no-timestamp -xf - -C "$stage"
-    rsync -a --checksum --delete --exclude=user.bazelrc --exclude="/bazel-*" "$stage/" "$HOME/code/rattle-crypto/"'
+    stage=$HOME/.sync/rattle-sha3
+    rm -rf "$stage" && mkdir -p "$stage" "$HOME/code/rattle-sha3" && tar --warning=no-timestamp -xf - -C "$stage"
+    rsync -a --checksum --delete --exclude=user.bazelrc --exclude="/bazel-*" "$stage/" "$HOME/code/rattle-sha3/"'
 
-exec lxc exec "$vm" --user 1000 --group 1000 --cwd /home/ubuntu/code/rattle-crypto \
+exec lxc exec "$vm" --user 1000 --group 1000 --cwd /home/ubuntu/code/rattle-sha3 \
   --env HOME=/home/ubuntu --env PATH=/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin \
   -- bash -c "$*"

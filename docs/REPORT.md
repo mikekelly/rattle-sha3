@@ -1,6 +1,6 @@
 # Pilot report: porting SymCrypt's verified SHA-3 to Rattle
 
-19 December 2026. One agent session, on ultrapwnbox, with Rattle at `3237c1496` and SymCrypt's
+19 December 2026. One agent session, on a shared 32-core build host, with Rattle at `3237c1496` and SymCrypt's
 `feature/verifiedcrypto` at `c2e575a`.
 
 ## Outcome
@@ -139,5 +139,6 @@ Recommended order:
 1. Prove the sponge functionally against the twin (`sha3_256` and `shake128`/`shake256`,
    streamed). If it stays within about 2,000 lines and a few sessions, the method scales to
    byte-level streaming.
-2. Then port ML-KEM-768 from SymCrypt's Rust, starting with its Lean spec as an AnTT twin and
-   NIST's ACVP vectors proved by `refl`.
+2. Then port ML-KEM-768 from SymCrypt's Rust, in its own repository that uses this one for
+   SHA-3 and SHAKE. Start with its Lean spec as an AnTT twin and NIST's ACVP vectors proved
+   by `refl`.
