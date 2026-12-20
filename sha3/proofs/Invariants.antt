@@ -5,24 +5,31 @@ from Rattle.sha3.crate.given use
     sponge-impl-KeccakState-append-given, sponge-impl-KeccakState-append_bytes-given,
     sponge-impl-KeccakState-append_lanes-given, sponge-impl-KeccakState-extract-given,
     sponge-impl-KeccakState-extract_lanes-given, sponge-store_lane-given, sponge-wipe-given
-from RattleGenerated.Prelude use false, length, true, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use Bool, List, false, length, true, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from native.List use drop, get_or, take
+from Rattle.sha3.specs.State use Absorbing, Squeezing, Absorbed, Squeezed, Holds
+from Rattle.sha3.specs.Sponge use absorbed, out_byte
 
 abbrev pub sponge-wipe {𝓁} : sponge-wipe-given {𝓁, _}
 sponge-wipe = record {
-  loop-i = λ now. now.i ≤ 25;
+  loop-i = λ now. (now.i ≤ 25) × ((j : ℕ) → j < now.i → get_or now.state.old j 0 ≡ 0);
   loop-i-measure = λ now. 25 - now.i;
 }
 
 abbrev pub sponge-store_lane {𝓁} : sponge-store_lane-given {𝓁, _}
 sponge-store_lane = record {
-  loop-j = λ now. (now.j ≤ 8) × (length now.output.old ≡ length now.args.output.old);
+  loop-j = λ now. (now.j ≤ 8) × (length now.output.old ≡ length now.args.output.old)
+    × ((z : ℕ) → z < now.j → get_or now.output.old (now.args.offset + z) 0 ≡ now.args.lane / 2 ^ (8 * z) % 256)
+    × ((i : ℕ) → i < now.args.offset → get_or now.output.old i 0 ≡ get_or now.args.output.old i 0);
   loop-j-measure = λ now. 8 - now.j;
 }
 
 -- The bytes go into the lanes from the index on, and stay below the rate.
 abbrev pub sponge-impl-KeccakState-append_bytes {𝓁} : sponge-impl-KeccakState-append_bytes-given {𝓁, _}
 sponge-impl-KeccakState-append_bytes = record {
-  loop-i = λ now. now.i ≤ length now.args.buffer.now;
+  loop-i = λ now. (now.i ≤ length now.args.buffer.now)
+    × ((m : List ℕ) → Absorbing now.args.self.old.input_block_size now.args.self.old.state now.args.self.old.state_index m →
+        Absorbing now.args.self.old.input_block_size now.self.old.state (now.args.self.old.state_index + now.i) (m ++ take now.i now.args.buffer.now));
   loop-i-measure = λ now. length now.args.buffer - now.i;
 }
 
@@ -34,7 +41,9 @@ sponge-impl-KeccakState-append_lanes = record {
     × (now.lane_index * 8 ≡ now.self.old.state_index)
     × (now.self.old.state_index < now.self.old.input_block_size)
     × (now.self.old.input_block_size ≡ now.args.self.old.input_block_size)
-    × (now.self.old.squeeze_mode ≡ false);
+    × (now.self.old.squeeze_mode ≡ false)
+    × ((m : List ℕ) → Absorbing now.args.self.old.input_block_size now.args.self.old.state now.args.self.old.state_index m →
+        Absorbing now.args.self.old.input_block_size now.self.old.state now.self.old.state_index (m ++ take (8 * now.chunk) now.args.data.now));
   loop-chunk-measure = λ now. now.args.lane_count - now.chunk;
 }
 
@@ -46,7 +55,11 @@ sponge-impl-KeccakState-extract_lanes = record {
     × (now.self.old.state_index ≤ now.self.old.input_block_size)
     × (now.self.old.input_block_size ≡ now.args.self.old.input_block_size)
     × (now.self.old.squeeze_mode ≡ true)
-    × (length now.output.old ≡ length now.args.output.old);
+    × (length now.output.old ≡ length now.args.output.old)
+    × ((j : ℕ) (S : List Bool) →
+        Squeezing now.args.self.old.input_block_size now.args.self.old.state now.args.self.old.state_index j S →
+        Squeezing now.args.self.old.input_block_size now.self.old.state now.self.old.state_index (j + 8 * now.i) S
+      × ((t : ℕ) → t < 8 * now.i → get_or now.output.old t 0 ≡ out_byte now.args.self.old.input_block_size S (j + t)));
   loop-i-measure = λ now. now.args.lane_count - now.i;
 }
 
@@ -56,7 +69,12 @@ sponge-impl-KeccakState-append = record {
   loop-rem_data_len = λ now.
       (now.data_index + now.rem_data_len ≡ length now.args.data.now)
     × (now.self.old.state_index ≤ now.self.old.input_block_size)
-    × (now.self.old.squeeze_mode ≡ false);
+    × (now.self.old.squeeze_mode ≡ false)
+    × (now.self.old.input_block_size ≡ now.args.self.old.input_block_size)
+    × ((m : List ℕ) → Absorbed now.args.self.old m →
+        Absorbing now.args.self.old.input_block_size now.self.old.state now.self.old.state_index (m ++ take now.data_index now.args.data.now))
+    × (now.args.self.old.squeeze_mode ≡ true →
+        Absorbing now.args.self.old.input_block_size now.self.old.state now.self.old.state_index (take now.data_index now.args.data.now));
   loop-rem_data_len-measure = λ now. now.rem_data_len;
 }
 
@@ -64,15 +82,29 @@ sponge-impl-KeccakState-append = record {
 abbrev pub sponge-impl-KeccakState-extract {𝓁} : sponge-impl-KeccakState-extract-given {𝓁, _}
 sponge-impl-KeccakState-extract = record {
   loop-rem_result_len = λ now.
-      (now.result_index + now.rem_result_len ≡ length now.result.old)
-    × (length now.result.old ≡ length now.args.result.old)
+      (now.result_index + now.rem_result_len ≡ length now.output.old)
+    × (length now.output.old ≡ length now.args.output.old)
     × (now.self.old.state_index ≤ now.self.old.input_block_size)
-    × (now.self.old.squeeze_mode ≡ true);
+    × (now.self.old.squeeze_mode ≡ true)
+    × (now.self.old.input_block_size ≡ now.args.self.old.input_block_size)
+    × (now.self.old.padding_value ≡ now.args.self.old.padding_value)
+    × ((m : List ℕ) (j : ℕ) → Holds now.args.self.old m j →
+        Squeezing now.args.self.old.input_block_size now.self.old.state now.self.old.state_index (j + now.result_index)
+          (absorbed now.args.self.old.input_block_size now.args.self.old.padding_value m)
+      × ((t : ℕ) → t < now.result_index →
+          get_or now.output.old t 0 ≡ out_byte now.args.self.old.input_block_size (absorbed now.args.self.old.input_block_size now.args.self.old.padding_value m) (j + t)));
   loop-rem_result_len-measure = λ now. now.rem_result_len;
   loop-rem_result_len-2 = λ now.
-      (now.result_index + now.rem_result_len ≡ length now.result.old)
-    × (length now.result.old ≡ length now.args.result.old)
+      (now.result_index + now.rem_result_len ≡ length now.output.old)
+    × (length now.output.old ≡ length now.args.output.old)
     × (now.self.old.state_index ≤ now.self.old.input_block_size)
-    × (now.self.old.squeeze_mode ≡ true);
+    × (now.self.old.squeeze_mode ≡ true)
+    × (now.self.old.input_block_size ≡ now.args.self.old.input_block_size)
+    × (now.self.old.padding_value ≡ now.args.self.old.padding_value)
+    × ((m : List ℕ) (j : ℕ) → Holds now.args.self.old m j →
+        Squeezing now.args.self.old.input_block_size now.self.old.state now.self.old.state_index (j + now.result_index)
+          (absorbed now.args.self.old.input_block_size now.args.self.old.padding_value m)
+      × ((t : ℕ) → t < now.result_index →
+          get_or now.output.old t 0 ≡ out_byte now.args.self.old.input_block_size (absorbed now.args.self.old.input_block_size now.args.self.old.padding_value m) (j + t)));
   loop-rem_result_len-2-measure = λ now. now.rem_result_len;
 }

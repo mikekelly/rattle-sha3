@@ -1,0 +1,82 @@
+from RattleGenerated.Prelude use ThisTarget
+mod OneShot ⦃this_target : ThisTarget⦄ where
+
+-- The one-shot functions: a new state, one `append`, one `extract` of the digest's length
+-- (or of the output's, for SHAKE), and the twin's function by Output.antt.
+
+from Rattle.sha3.crate.needs use
+    sha3_224-returns-goal, sha3_256-returns-goal, sha3_384-returns-goal, sha3_512-returns-goal, shake128-returns-goal,
+    shake256-returns-goal
+from Rattle.sha3.crate.proofs.Output use
+    output-sha3_224, output-sha3_256, output-sha3_384, output-sha3_512, output-shake128, output-shake256
+from Rattle.sha3.specs.Sponge use output
+from RattleGenerated.Prelude use [], inl, length, refl, ◌+◌, ◌≡◌
+from std.Path use ap, ap₂, ◌∙◌
+
+pub sha3_224-returns {𝓁} : sha3_224-returns-goal {𝓁}
+sha3_224-returns known =
+    let len = length known.args.output.old in
+    let ab = known.append.ensures.absorbs [] known.sha3_224-state.ensures.value in
+    let v = known.sha3_224-state.ensures.variant in
+    let n : 0 + len ≡ 28 = omega known.ranges.output-length in
+    known.extract.ensures.output known.args.data.now 0 (inl (ab, refl))
+    ∙ ap₂ (λ r p. output r p known.args.data.now (0 + len)) (known.append.ensures.kept.0 ∙ v.0) (known.append.ensures.kept.1 ∙ v.1)
+    ∙ ap (λ c. output 144 6 known.args.data.now c) n
+    ∙ output-sha3_224 known.args.data.now
+
+pub sha3_256-returns {𝓁} : sha3_256-returns-goal {𝓁}
+sha3_256-returns known =
+    let len = length known.args.output.old in
+    let ab = known.append.ensures.absorbs [] known.sha3_256-state.ensures.value in
+    let v = known.sha3_256-state.ensures.variant in
+    let n : 0 + len ≡ 32 = omega known.ranges.output-length in
+    known.extract.ensures.output known.args.data.now 0 (inl (ab, refl))
+    ∙ ap₂ (λ r p. output r p known.args.data.now (0 + len)) (known.append.ensures.kept.0 ∙ v.0) (known.append.ensures.kept.1 ∙ v.1)
+    ∙ ap (λ c. output 136 6 known.args.data.now c) n
+    ∙ output-sha3_256 known.args.data.now
+
+pub sha3_384-returns {𝓁} : sha3_384-returns-goal {𝓁}
+sha3_384-returns known =
+    let len = length known.args.output.old in
+    let ab = known.append.ensures.absorbs [] known.sha3_384-state.ensures.value in
+    let v = known.sha3_384-state.ensures.variant in
+    let n : 0 + len ≡ 48 = omega known.ranges.output-length in
+    known.extract.ensures.output known.args.data.now 0 (inl (ab, refl))
+    ∙ ap₂ (λ r p. output r p known.args.data.now (0 + len)) (known.append.ensures.kept.0 ∙ v.0) (known.append.ensures.kept.1 ∙ v.1)
+    ∙ ap (λ c. output 104 6 known.args.data.now c) n
+    ∙ output-sha3_384 known.args.data.now
+
+pub sha3_512-returns {𝓁} : sha3_512-returns-goal {𝓁}
+sha3_512-returns known =
+    let len = length known.args.output.old in
+    let ab = known.append.ensures.absorbs [] known.sha3_512-state.ensures.value in
+    let v = known.sha3_512-state.ensures.variant in
+    let n : 0 + len ≡ 64 = omega known.ranges.output-length in
+    known.extract.ensures.output known.args.data.now 0 (inl (ab, refl))
+    ∙ ap₂ (λ r p. output r p known.args.data.now (0 + len)) (known.append.ensures.kept.0 ∙ v.0) (known.append.ensures.kept.1 ∙ v.1)
+    ∙ ap (λ c. output 72 6 known.args.data.now c) n
+    ∙ output-sha3_512 known.args.data.now
+
+pub shake128-returns {𝓁} : shake128-returns-goal {𝓁}
+shake128-returns known =
+    let len = length known.args.output.old in
+    let ab = known.append.ensures.absorbs [] known.shake128-state.ensures.value in
+    let v = known.shake128-state.ensures.variant in
+    let n : 0 + len ≡ len = omega in
+    known.end-output
+    ∙ known.extract.ensures.output known.args.data.now 0 (inl (ab, refl))
+    ∙ ap₂ (λ r p. output r p known.args.data.now (0 + len)) (known.append.ensures.kept.0 ∙ v.0) (known.append.ensures.kept.1 ∙ v.1)
+    ∙ ap (λ c. output 168 31 known.args.data.now c) n
+    ∙ output-shake128 known.args.data.now len
+
+pub shake256-returns {𝓁} : shake256-returns-goal {𝓁}
+shake256-returns known =
+    let len = length known.args.output.old in
+    let ab = known.append.ensures.absorbs [] known.shake256-state.ensures.value in
+    let v = known.shake256-state.ensures.variant in
+    let n : 0 + len ≡ len = omega in
+    known.end-output
+    ∙ known.extract.ensures.output known.args.data.now 0 (inl (ab, refl))
+    ∙ ap₂ (λ r p. output r p known.args.data.now (0 + len)) (known.append.ensures.kept.0 ∙ v.0) (known.append.ensures.kept.1 ∙ v.1)
+    ∙ ap (λ c. output 136 31 known.args.data.now c) n
+    ∙ output-shake256 known.args.data.now len

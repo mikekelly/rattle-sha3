@@ -1,0 +1,619 @@
+-- From the code's lanes and bytes to the byte sponge of specs/Sponge.antt: what each step of
+-- the code does to `Absorbing` and `Squeezing` (specs/State.antt). Lemmas that cite no goal.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bits use
+    test_bit, test_bit-bit_xor, test_bit-div-two-pow, test_bit-two-pow, test_bit-mod-two-pow, test_bit-mul-two-pow,
+    test_bit-mul-two-pow-add_of_le, test_bit-mul-two-pow-add_of_lt, test_bit_of_lt-two-pow, zero-test_bit
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-false_iff, leb-eq-true_iff, ltb,
+    ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use
+    drop, drop-append_of_le, drop_of_length-le, ext_get_or, get_or, get_or-append, get_or-append_right,
+    get_or-drop, get_or-eq_default, get_or-replicate, get_or-set-ne, get_or-set_same, get_or-take, length, length-append, length-set, set,
+    length-drop, length-eq-zero_iff, length-replicate, length-take_of_le, replicate, take,
+    take-append-drop, take-append_of_le, take_of_length-le
+from native.Nat use
+    add-mul-div_left, add-mul-mod_self_left, div-add-mod, div-div-eq-div-mul, div-eq_of_lt, div_self, mod-eq_of_lt,
+    mod_self, mul-add-div, mul-add-mod_self_left, pow-add, zero-div, zero-mod
+from std.Bool use Bool, beq, cond, false, not, true, ◌&&◌
+from RattleGenerated.Prelude use ⊤
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from Rattle.fips202.specs.Fips202 use KECCAK_f, bit, byte_at, bytesToBits, of_fn, xor_bit
+from Rattle.keccak.specs.Keccak use lane, to_bits, xor_at
+from Rattle.sha3.specs.Sponge use absorb, absorbed, iterate, out_byte, output, padding, xin, zeros
+from Rattle.sha3.specs.State use Absorbing, Squeezing, byte_of, xor_byte
+from RattleGenerated.Prelude use Some
+from native.List use get_elem?
+from Rattle.sha3.crate.proofs.Output use
+    bit-bytesToBits, bit-xin, byte_at-of-bits, get_or-of_fn, length-KECCAK_f, length-of_fn, length-xin,
+    output-at, output-length, padding-bit
+
+-- ── Bits ──────────────────────────────────────────────────────────────────────────────────
+
+pub xor_bit-false : (a : Bool) → xor_bit a false ≡ a
+xor_bit-false true = refl
+xor_bit-false false = refl
+
+pub xor_bit-assoc : (a c d : Bool) → xor_bit (xor_bit a c) d ≡ xor_bit a (xor_bit c d)
+xor_bit-assoc true true true = refl
+xor_bit-assoc true true false = refl
+xor_bit-assoc true false true = refl
+xor_bit-assoc true false false = refl
+xor_bit-assoc false true true = refl
+xor_bit-assoc false true false = refl
+xor_bit-assoc false false true = refl
+xor_bit-assoc false false false = refl
+
+xor_bit-beq : (p q : Bool) → not (beq p q) ≡ xor_bit p q
+xor_bit-beq true true = refl
+xor_bit-beq true false = refl
+xor_bit-beq false true = refl
+xor_bit-beq false false = refl
+
+pub test_bit-xor : (a c i : ℕ) → test_bit (bit_xor a c) i ≡ xor_bit (test_bit a i) (test_bit c i)
+test_bit-xor a c i = test_bit-bit_xor a c i ∙ xor_bit-beq (test_bit a i) (test_bit c i)
+
+-- ── Bytes and numbers ─────────────────────────────────────────────────────────────────────
+
+-- Every element is a byte.
+abbrev pub bytes : List ℕ → Type 0
+bytes [] = ⊤
+bytes (x ∷ xs) = (x < 256) × bytes xs
+
+pub test_bit-of_little_endian : (B : List ℕ) (z : ℕ) → bytes B →
+    test_bit (of_little_endian B) z ≡ test_bit (get_or B (z / 8) 0) (z % 8)
+test_bit-of_little_endian [] z h = zero-test_bit z ∙ sym (zero-test_bit (z % 8))
+test_bit-of_little_endian (x ∷ B) z h =
+    let e : x + 256 * of_little_endian B ≡ of_little_endian B * 2 ^ 8 + x = omega in
+    let cases : (z < 8) ⊎ (8 ≤ z) = omega in
+    elim cases [
+      | inl lt ↦
+          let d : z / 8 ≡ 0 = omega in
+          let m : z % 8 ≡ z = omega in
+          ap (λ v. test_bit v z) e ∙ test_bit-mul-two-pow-add_of_lt 8 (of_little_endian B) x z lt
+          ∙ sym (ap₂ (λ i c. test_bit (get_or (x ∷ B) i 0) c) d m)
+      | inr ge ↦
+          let d : z / 8 ≡ suc ((z - 8) / 8) = omega in
+          let m : z % 8 ≡ (z - 8) % 8 = omega in
+          ap (λ v. test_bit v z) e ∙ test_bit-mul-two-pow-add_of_le 8 (of_little_endian B) x z h.0 ge
+          ∙ test_bit-of_little_endian B (z - 8) h.1
+          ∙ sym (ap₂ (λ i c. test_bit (get_or (x ∷ B) i 0) c) d m)
+    ]
+
+pub get_or-little_endian : (c n z : ℕ) → z < c → get_or (little_endian c n) z 0 ≡ n / 2 ^ (8 * z) % 256
+get_or-little_endian zero n z h = absurd (omega h)
+get_or-little_endian (suc c) n zero h = omega
+get_or-little_endian (suc c) n (suc z) h =
+    let p : 2 ^ 8 * 2 ^ (8 * z) ≡ 2 ^ (8 * suc z) = sym (pow-add 2 8 (8 * z)) ∙ ap (λ e. 2 ^ e) (omega) in
+    get_or-little_endian c (n / 256) z (omega h)
+    ∙ ap (λ v. v % 256) (div-div-eq-div-mul n (2 ^ 8) (2 ^ (8 * z)) ∙ ap (λ d. n / d) p)
+
+-- ── Lanes as bits ─────────────────────────────────────────────────────────────────────────
+
+pub length-to_bits : (s : List ℕ) → length (to_bits s) ≡ 1600
+unfolding to_bits
+length-to_bits s = length-of_fn 1600 (λ i. test_bit (lane s (i / 64)) (i % 64))
+
+pub bit-to_bits : (s : List ℕ) (n : ℕ) → n < 1600 → bit (to_bits s) n ≡ test_bit (lane s (n / 64)) (n % 64)
+unfolding to_bits
+bit-to_bits s n h = get_or-of_fn 1600 (λ i. test_bit (lane s (i / 64)) (i % 64)) n false h
+
+-- Byte k of the lanes is byte k of their bits.
+pub byte_of-to_bits : (s : List ℕ) (k : ℕ) → k < 200 → byte_at (to_bits s) k ≡ byte_of s k
+byte_of-to_bits s k h =
+    byte_at-of-bits (to_bits s) k (byte_of s k) (omega) (λ z hz.
+      let d : (8 * k + z) / 64 ≡ k / 8 = omega in
+      let m : (8 * k + z) % 64 ≡ 8 * (k % 8) + z = omega in
+      let lt : ltb z 8 ≡ true = (ltb-eq-true_iff z 8).1 hz in
+      bit-to_bits s (8 * k + z) (omega)
+      ∙ ap₂ (λ i c. test_bit (lane s i) c) d m
+      ∙ sym (test_bit-mod-two-pow 8 (lane s (k / 8) / 2 ^ (8 * (k % 8))) z
+          ∙ ap (λ c. c && test_bit (lane s (k / 8) / 2 ^ (8 * (k % 8))) z) lt
+          ∙ test_bit-div-two-pow (8 * (k % 8)) (lane s (k / 8)) z))
+
+-- Lanes all zero are the state 0^b.
+pub to_bits-zero : (s : List ℕ) → ((i : ℕ) → i < 25 → get_or s i 0 ≡ 0) → to_bits s ≡ zeros
+to_bits-zero s h =
+    ext_get_or false (to_bits s) zeros (length-to_bits s ∙ sym (length-replicate 1600 false)) (λ n hn.
+      let n16 : n < 1600 = subst (λ l. n < l) (length-to_bits s) hn in
+      bit-to_bits s n n16
+      ∙ ap (λ v. test_bit v (n % 64)) (h (n / 64) (omega n16))
+      ∙ zero-test_bit (n % 64)
+      ∙ sym (get_or-replicate false false 1600 n16))
+
+-- XORing a word into one lane, bit by bit.
+pub bit-xor_at : (s : List ℕ) (L w n : ℕ) → length s ≡ 25 → L < 25 → n < 1600 →
+    bit (to_bits (xor_at s L w)) n ≡ xor_bit (bit (to_bits s) n) (cond (eqb (n / 64) L) (test_bit w (n % 64)) false)
+bit-xor_at s L w n ls hL hn =
+    let cases : (n / 64 ≡ L) ⊎ (n / 64 ≢ L) = omega in
+    elim cases [
+      | inl e ↦
+          let t : eqb (n / 64) L ≡ true = (eqb-eq-true_iff (n / 64) L).1 e in
+          bit-to_bits (xor_at s L w) n hn
+          ∙ ap (λ i. test_bit (get_or (xor_at s L w) i 0) (n % 64)) e
+          ∙ ap (λ v. test_bit v (n % 64)) (get_or-set_same s L (bit_xor (lane s L) w) 0 (omega (ls, hL)))
+          ∙ test_bit-xor (lane s L) w (n % 64)
+          ∙ ap (λ i. xor_bit (test_bit (lane s i) (n % 64)) (test_bit w (n % 64))) (sym e)
+          ∙ sym (ap₂ (λ a c. xor_bit a (cond c (test_bit w (n % 64)) false)) (bit-to_bits s n hn) t)
+      | inr ne ↦
+          let f : eqb (n / 64) L ≡ false = (eqb-eq-false_iff (n / 64) L).1 ne in
+          bit-to_bits (xor_at s L w) n hn
+          ∙ ap (λ v. test_bit v (n % 64)) (get_or-set-ne s L (n / 64) (bit_xor (lane s L) w) 0 (λ q. ne (sym q)))
+          ∙ sym (bit-to_bits s n hn)
+          ∙ sym (xor_bit-false (bit (to_bits s) n))
+          ∙ sym (ap (λ c. xor_bit (bit (to_bits s) n) (cond c (test_bit w (n % 64)) false)) f)
+    ]
+
+-- Bytes at an offset: k zeros, then U.
+pub shifted-below : (k i : ℕ) (U : List ℕ) → i < k → get_or (replicate k 0 ++ U) i 0 ≡ 0
+shifted-below k i U h = get_or-append (replicate k 0) U 0 i (omega (length-replicate {A = ℕ} k 0, h)) ∙ get_or-replicate 0 0 k h
+
+pub shifted-above : (k i : ℕ) (U : List ℕ) → k ≤ i → get_or (replicate k 0 ++ U) i 0 ≡ get_or U (i - k) 0
+shifted-above k i U h =
+    get_or-append_right (replicate k 0) U 0 i (omega (length-replicate {A = ℕ} k 0, h))
+    ∙ ap (λ j. get_or U (i - j) 0) (length-replicate {A = ℕ} k 0)
+
+-- Byte v at byte k, as the code shifts it into its lane.
+pub put-byte : (k v n : ℕ) → v < 256 → n < 1600 →
+    cond (eqb (n / 64) (k / 8)) (test_bit (v * 2 ^ (8 * (k % 8)) % 2 ^ 64) (n % 64)) false
+    ≡ test_bit (get_or (replicate k 0 ++ [ v ]) (n / 8) 0) (n % 8)
+put-byte k v n hv hn =
+    let word : test_bit (v * 2 ^ (8 * (k % 8)) % 2 ^ 64) (n % 64)
+        ≡ (leb (8 * (k % 8)) (n % 64) && test_bit v (n % 64 - 8 * (k % 8))) =
+        let lt : ltb (n % 64) 64 ≡ true = (ltb-eq-true_iff (n % 64) 64).1 (omega) in
+        test_bit-mod-two-pow 64 (v * 2 ^ (8 * (k % 8))) (n % 64)
+        ∙ ap (λ c. c && test_bit (v * 2 ^ (8 * (k % 8))) (n % 64)) lt
+        ∙ test_bit-mul-two-pow (8 * (k % 8)) v (n % 64) in
+    let cases : (n / 8 < k) ⊎ ((n / 8 ≡ k) ⊎ (k < n / 8)) = omega in
+    elim cases [
+      | inl lt ↦
+          let rhs : test_bit (get_or (replicate k 0 ++ [ v ]) (n / 8) 0) (n % 8) ≡ false =
+              ap (λ x. test_bit x (n % 8)) (shifted-below k (n / 8) [ v ] lt) ∙ zero-test_bit (n % 8) in
+          let lhs : cond (eqb (n / 64) (k / 8)) (test_bit (v * 2 ^ (8 * (k % 8)) % 2 ^ 64) (n % 64)) false ≡ false =
+              let c2 : (n / 64 ≡ k / 8) ⊎ (n / 64 ≢ k / 8) = omega in
+              elim c2 [
+                | inl e ↦
+                    let t : eqb (n / 64) (k / 8) ≡ true = (eqb-eq-true_iff (n / 64) (k / 8)).1 e in
+                    let f : leb (8 * (k % 8)) (n % 64) ≡ false = (leb-eq-false_iff (8 * (k % 8)) (n % 64)).1 (omega (e, lt)) in
+                    ap (λ c. cond c (test_bit (v * 2 ^ (8 * (k % 8)) % 2 ^ 64) (n % 64)) false) t ∙ word
+                    ∙ ap (λ c. c && test_bit v (n % 64 - 8 * (k % 8))) f
+                | inr ne ↦
+                    ap (λ c. cond c (test_bit (v * 2 ^ (8 * (k % 8)) % 2 ^ 64) (n % 64)) false)
+                      ((eqb-eq-false_iff (n / 64) (k / 8)).1 ne)
+              ] in
+          lhs ∙ sym rhs
+      | inr c ↦ elim c [
+          | inl e ↦
+              let ea : n / 64 ≡ k / 8 = omega e in
+              let t : eqb (n / 64) (k / 8) ≡ true = (eqb-eq-true_iff (n / 64) (k / 8)).1 ea in
+              let le : leb (8 * (k % 8)) (n % 64) ≡ true = (leb-eq-true_iff (8 * (k % 8)) (n % 64)).1 (omega e) in
+              let off : n % 64 - 8 * (k % 8) ≡ n % 8 = omega e in
+              let rhs : get_or (replicate k 0 ++ [ v ]) (n / 8) 0 ≡ v =
+                  let z : n / 8 - k ≡ 0 = omega e in
+                  shifted-above k (n / 8) [ v ] (omega e) ∙ ap (λ j. get_or [ v ] j 0) z in
+              ap (λ c. cond c (test_bit (v * 2 ^ (8 * (k % 8)) % 2 ^ 64) (n % 64)) false) t ∙ word
+              ∙ ap₂ (λ c j. c && test_bit v j) le off
+              ∙ sym (ap (λ x. test_bit x (n % 8)) rhs)
+          | inr gt ↦
+              let rhs : test_bit (get_or (replicate k 0 ++ [ v ]) (n / 8) 0) (n % 8) ≡ false =
+                  ap (λ x. test_bit x (n % 8)) (get_or-eq_default (replicate k 0 ++ [ v ]) 0
+                    (omega (length-append (replicate k 0) [ v ], length-replicate {A = ℕ} k 0, gt)))
+                  ∙ zero-test_bit (n % 8) in
+              let lhs : cond (eqb (n / 64) (k / 8)) (test_bit (v * 2 ^ (8 * (k % 8)) % 2 ^ 64) (n % 64)) false ≡ false =
+                  let c2 : (n / 64 ≡ k / 8) ⊎ (n / 64 ≢ k / 8) = omega in
+                  elim c2 [
+                    | inl e ↦
+                        let t : eqb (n / 64) (k / 8) ≡ true = (eqb-eq-true_iff (n / 64) (k / 8)).1 e in
+                        let hi : test_bit v (n % 64 - 8 * (k % 8)) ≡ false =
+                            test_bit_of_lt-two-pow 8 v (n % 64 - 8 * (k % 8)) hv (omega (e, gt)) in
+                        ap (λ c. cond c (test_bit (v * 2 ^ (8 * (k % 8)) % 2 ^ 64) (n % 64)) false) t ∙ word
+                        ∙ ap (λ c. leb (8 * (k % 8)) (n % 64) && c) hi ∙ grind
+                    | inr ne ↦
+                        ap (λ c. cond c (test_bit (v * 2 ^ (8 * (k % 8)) % 2 ^ 64) (n % 64)) false)
+                          ((eqb-eq-false_iff (n / 64) (k / 8)).1 ne)
+                  ] in
+              lhs ∙ sym rhs
+        ]
+    ]
+
+-- A lane of eight bytes U, XORed into the lane that holds byte k, a multiple of 8.
+pub put-lane : (k w n : ℕ) (U : List ℕ) → k % 8 ≡ 0 → length U ≡ 8 →
+    ((z : ℕ) → z < 64 → test_bit w z ≡ test_bit (get_or U (z / 8) 0) (z % 8)) → n < 1600 →
+    cond (eqb (n / 64) (k / 8)) (test_bit w (n % 64)) false ≡ test_bit (get_or (replicate k 0 ++ U) (n / 8) 0) (n % 8)
+put-lane k w n U k8 lu hw hn =
+    let c2 : (n / 64 ≡ k / 8) ⊎ (n / 64 ≢ k / 8) = omega in
+    elim c2 [
+      | inl e ↦
+          let t : eqb (n / 64) (k / 8) ≡ true = (eqb-eq-true_iff (n / 64) (k / 8)).1 e in
+          let d : n % 64 / 8 ≡ n / 8 - k = omega (e, k8) in
+          let m : n % 64 % 8 ≡ n % 8 = omega in
+          ap (λ c. cond c (test_bit w (n % 64)) false) t
+          ∙ hw (n % 64) (omega)
+          ∙ ap₂ (λ i c. test_bit (get_or U i 0) c) d m
+          ∙ sym (ap (λ x. test_bit x (n % 8)) (shifted-above k (n / 8) U (omega (e, k8))))
+      | inr ne ↦
+          let f : eqb (n / 64) (k / 8) ≡ false = (eqb-eq-false_iff (n / 64) (k / 8)).1 ne in
+          let c3 : (n / 8 < k) ⊎ (k + 8 ≤ n / 8) = omega (ne, k8) in
+          let zero-byte : get_or (replicate k 0 ++ U) (n / 8) 0 ≡ 0 =
+              elim c3 [
+                | inl lt ↦ shifted-below k (n / 8) U lt
+                | inr ge ↦ get_or-eq_default (replicate k 0 ++ U) 0
+                    (omega (length-append (replicate k 0) U, length-replicate {A = ℕ} k 0, lu, ge))
+              ] in
+          ap (λ c. cond c (test_bit w (n % 64)) false) f
+          ∙ sym (ap (λ x. test_bit x (n % 8)) zero-byte ∙ zero-test_bit (n % 8))
+    ]
+
+-- ── Absorbing ─────────────────────────────────────────────────────────────────────────────
+
+pub length-absorb : (R : ℕ) (S : List Bool) (B : List ℕ) (n : ℕ) → length S ≡ 1600 → length (absorb R S B n) ≡ 1600
+length-absorb R S B zero h = h
+length-absorb R S B (suc n) h =
+    length-absorb R (KECCAK_f (xin S (take R B))) (drop R B) n (length-KECCAK_f (xin S (take R B)))
+
+pub length-zeros : length zeros ≡ 1600
+length-zeros = length-replicate 1600 false
+
+pub xin-nil : (S : List Bool) → length S ≡ 1600 → xin S [] ≡ S
+xin-nil S h =
+    ext_get_or false (xin S []) S (length-xin S []) (λ n hn.
+      let n16 : n < 1600 = omega (hn, length-xin S [], h) in
+      bit-xin S [] n n16 (omega (n16, h))
+      ∙ ap (λ c. xor_bit (bit S n) c) (zero-test_bit (n % 8))
+      ∙ xor_bit-false (bit S n))
+
+-- The bytes T, and then U after them.
+pub join : (T U : List ℕ) (k i z : ℕ) → length T ≡ k →
+    xor_bit (test_bit (get_or T i 0) z) (test_bit (get_or (replicate k 0 ++ U) i 0) z) ≡ test_bit (get_or (T ++ U) i 0) z
+join T U k i z lt =
+    let cases : (i < k) ⊎ (k ≤ i) = omega in
+    elim cases [
+      | inl l ↦
+          ap (λ x. xor_bit (test_bit (get_or T i 0) z) (test_bit x z)) (shifted-below k i U l)
+          ∙ ap (λ c. xor_bit (test_bit (get_or T i 0) z) c) (zero-test_bit z)
+          ∙ xor_bit-false (test_bit (get_or T i 0) z)
+          ∙ sym (ap (λ x. test_bit x z) (get_or-append T U 0 i (omega (lt, l))))
+      | inr g ↦
+          ap (λ x. xor_bit (test_bit x z) (test_bit (get_or (replicate k 0 ++ U) i 0) z)) (get_or-eq_default T 0 (omega (lt, g)))
+          ∙ ap (λ c. xor_bit c (test_bit (get_or (replicate k 0 ++ U) i 0) z)) (zero-test_bit z)
+          ∙ ap (λ x. test_bit x z) (shifted-above k i U g)
+          ∙ sym (ap (λ x. test_bit x z) (get_or-append_right T U 0 i (omega (lt, g)) ∙ ap (λ j. get_or U (i - j) 0) lt))
+    ]
+
+-- XORing the bytes U into the lanes after the k bytes taken absorbs U.
+pub absorb-xor : (R : ℕ) (s s' : List ℕ) (k : ℕ) (m U : List ℕ) → k + length U ≤ R →
+    Absorbing R s k m →
+    ((n : ℕ) → n < 1600 →
+      bit (to_bits s') n ≡ xor_bit (bit (to_bits s) n) (test_bit (get_or (replicate k 0 ++ U) (n / 8) 0) (n % 8))) →
+    Absorbing R s' (k + length U) (m ++ U)
+absorb-xor R s s' k m U hk ab hs =
+    let q = length m - k in
+    let lm : length (m ++ U) ≡ length m + length U = length-append m U in
+    let e : length (m ++ U) - (k + length U) ≡ q = omega (lm, ab.1) in
+    let S = absorb R zeros (take q m) (q / R) in
+    let T = drop q m in
+    let lS : length S ≡ 1600 = length-absorb R zeros (take q m) (q / R) length-zeros in
+    let lT : length T ≡ k = length-drop q m ∙ omega ab.1 in
+    let tk : take q (m ++ U) ≡ take q m = take-append_of_le q m U (omega) in
+    let dr : drop q (m ++ U) ≡ T ++ U = drop-append_of_le q m U (omega) in
+    let bits : to_bits s' ≡ xin S (T ++ U) =
+        ext_get_or false (to_bits s') (xin S (T ++ U)) (length-to_bits s' ∙ sym (length-xin S (T ++ U) ∙ lS)) (λ n hn.
+          let n16 : n < 1600 = omega (hn, length-to_bits s') in
+          let ln : n < length S = omega (n16, lS) in
+          hs n n16
+          ∙ ap (λ x. xor_bit x (test_bit (get_or (replicate k 0 ++ U) (n / 8) 0) (n % 8)))
+              (ap (λ X. bit X n) ab.3 ∙ bit-xin S T n n16 ln)
+          ∙ xor_bit-assoc (bit S n) (test_bit (get_or T (n / 8) 0) (n % 8)) (test_bit (get_or (replicate k 0 ++ U) (n / 8) 0) (n % 8))
+          ∙ ap (λ x. xor_bit (bit S n) x) (join T U k (n / 8) (n % 8) lT)
+          ∙ sym (bit-xin S (T ++ U) n n16 ln)) in
+    (hk, omega (lm, ab.1), subst (λ x. x % R ≡ 0) (sym e) ab.2,
+     bits ∙ sym (ap (λ j. xin (absorb R zeros (take j (m ++ U)) (j / R)) (drop j (m ++ U))) e
+       ∙ ap₂ (λ a d. xin (absorb R zeros a (q / R)) d) tk dr))
+
+-- Absorbing one more whole block.
+pub absorb-snoc : (R : ℕ) (S : List Bool) (P Q : List ℕ) (n : ℕ) → length P ≡ n * R → length Q ≡ R →
+    absorb R S (P ++ Q) (suc n) ≡ KECCAK_f (xin (absorb R S P n) Q)
+absorb-snoc R S P Q zero hp hq =
+    let pn : P ≡ [] = (length-eq-zero_iff P).0 (omega hp) in
+    let tq : take R (P ++ Q) ≡ Q = ap (λ X. take R (X ++ Q)) pn ∙ take_of_length-le Q (omega hq) in
+    ap (λ X. KECCAK_f (xin S X)) tq
+absorb-snoc R S P Q (suc n) hp hq =
+    let tk : take R (P ++ Q) ≡ take R P = take-append_of_le R P Q (omega hp) in
+    let dr : drop R (P ++ Q) ≡ drop R P ++ Q = drop-append_of_le R P Q (omega hp) in
+    ap₂ (λ X Y. absorb R (KECCAK_f (xin S X)) Y (suc n)) tk dr
+    ∙ absorb-snoc R (KECCAK_f (xin S (take R P))) (drop R P) Q n (length-drop R P ∙ omega hp) hq
+
+-- A full block, permuted.
+pub absorb-flush : (R : ℕ) (s s' : List ℕ) (m : List ℕ) → 0 < R → Absorbing R s R m →
+    to_bits s' ≡ KECCAK_f (to_bits s) → Absorbing R s' 0 m
+absorb-flush R s s' m pr ab hs =
+    let q = length m - R in
+    let qm : R * (q / R) + q % R ≡ q = div-add-mod q R in
+    let lm : length m ≡ R + R * (q / R) = omega (qm, ab.1, ab.2) in
+    let lt : length (take q m) ≡ q / R * R = length-take_of_le q m (omega ab.1) ∙ omega (qm, ab.2) in
+    let ld : length (drop q m) ≡ R = length-drop q m ∙ omega ab.1 in
+    let nb : length m / R ≡ suc (q / R) =
+        ap (λ x. x / R) lm ∙ add-mul-div_left R (q / R) pr ∙ ap (λ x. x + q / R) (div_self pr) ∙ omega in
+    let nm : length m % R ≡ 0 = ap (λ x. x % R) lm ∙ add-mul-mod_self_left R R (q / R) ∙ mod_self R in
+    let X = absorb R zeros m (length m / R) in
+    let e0 : length m - 0 ≡ length m = omega in
+    let state : to_bits s' ≡ X =
+        hs ∙ ap KECCAK_f ab.3
+        ∙ sym (absorb-snoc R zeros (take q m) (drop q m) (q / R) lt ld)
+        ∙ ap₂ (λ L c. absorb R zeros L c) (take-append-drop q m) (sym nb) in
+    (omega, omega, subst (λ x. x % R ≡ 0) (sym e0) nm,
+     state ∙ sym (xin-nil X (length-absorb R zeros m (length m / R) length-zeros))
+     ∙ sym (ap (λ j. xin (absorb R zeros (take j m) (j / R)) (drop j m)) e0
+       ∙ ap₂ (λ a d. xin (absorb R zeros a (length m / R)) d) (take_of_length-le m {i = length m} (omega)) (drop_of_length-le m {i = length m} (omega))))
+
+-- Wiped lanes have absorbed nothing.
+pub absorb-start : (R : ℕ) (s : List ℕ) → ((i : ℕ) → i < 25 → get_or s i 0 ≡ 0) → Absorbing R s 0 []
+absorb-start R s h =
+    (omega, omega, zero-mod R,
+     to_bits-zero s h ∙ sym (xin-nil zeros length-zeros) ∙ sym (ap (λ j. xin (absorb R zeros [] j) []) (zero-div R)))
+
+-- ── Squeezing ─────────────────────────────────────────────────────────────────────────────
+
+pub div-mod-unique : (a R q r : ℕ) → 0 < R → a ≡ R * q + r → r < R → (a / R ≡ q) × (a % R ≡ r)
+div-mod-unique a R q r pr e lt =
+    (ap (λ x. x / R) e ∙ mul-add-div pr q r ∙ ap (λ x. q + x) (div-eq_of_lt lt) ∙ omega,
+     ap (λ x. x % R) e ∙ mul-add-mod_self_left R q r ∙ mod-eq_of_lt lt)
+
+-- The padded message, absorbed, is where squeezing starts.
+pub squeeze-start : (R : ℕ) (s : List ℕ) (P : List ℕ) → 0 < R → Absorbing R s 0 P →
+    Squeezing R s 0 0 (absorb R zeros P (length P / R))
+squeeze-start R s P pr ab =
+    let X = absorb R zeros P (length P / R) in
+    let e0 : length P - 0 ≡ length P = omega in
+    (omega, omega, zero-mod R,
+     ab.3 ∙ ap (λ j. xin (absorb R zeros (take j P) (j / R)) (drop j P)) e0
+     ∙ ap₂ (λ a d. xin (absorb R zeros a (length P / R)) d) (take_of_length-le P {i = length P} (omega)) (drop_of_length-le P {i = length P} (omega))
+     ∙ xin-nil X (length-absorb R zeros P (length P / R) length-zeros)
+     ∙ sym (ap (λ j. iterate j X) (zero-div R)))
+
+-- Byte k + z of the lanes is byte j + z of the output.
+pub squeeze-read : (R : ℕ) (s : List ℕ) (k j z : ℕ) (S : List Bool) → 0 < R → R < 200 → Squeezing R s k j S →
+    k + z < R → byte_of s (k + z) ≡ out_byte R S (j + z)
+squeeze-read R s k j z S pr rl sq lt =
+    let q = (j - k) / R in
+    let jm : R * q + (j - k) % R ≡ j - k = div-add-mod (j - k) R in
+    let du = div-mod-unique (j + z) R q (k + z) pr (omega (jm, sq.1, sq.2)) lt in
+    sym (byte_of-to_bits s (k + z) (omega (lt, rl)))
+    ∙ ap (λ X. byte_at X (k + z)) sq.3
+    ∙ sym (ap₂ (λ a c. byte_at (iterate a S) c) du.0 du.1)
+
+pub squeeze-advance : (R : ℕ) (s : List ℕ) (k j c : ℕ) (S : List Bool) → Squeezing R s k j S → k + c ≤ R →
+    Squeezing R s (k + c) (j + c) S
+squeeze-advance R s k j c S sq h =
+    let e : j + c - (k + c) ≡ j - k = omega in
+    (h, omega sq.1, subst (λ x. x % R ≡ 0) (sym e) sq.2, sq.3 ∙ ap (λ x. iterate (x / R) S) (sym e))
+
+-- The block is used up: permute.
+pub squeeze-flush : (R : ℕ) (s s' : List ℕ) (j : ℕ) (S : List Bool) → 0 < R → Squeezing R s R j S →
+    to_bits s' ≡ KECCAK_f (to_bits s) → Squeezing R s' 0 j S
+squeeze-flush R s s' j S pr sq hs =
+    let q = (j - R) / R in
+    let jm : R * q + (j - R) % R ≡ j - R = div-add-mod (j - R) R in
+    let du = div-mod-unique (j - 0) R (suc q) 0 pr (omega (jm, sq.1, sq.2)) pr in
+    (omega, omega, du.1, hs ∙ ap KECCAK_f sq.3 ∙ sym (ap (λ x. iterate x S) du.0))
+
+-- Bytes j to j + n − 1 of the output stream are what output gives after its first j.
+pub output-from : (R p : ℕ) (m : List ℕ) (j n : ℕ) (out : List ℕ) → 0 < R → R < 200 → R % 8 ≡ 0 →
+    (p ≡ 6) ⊎ (p ≡ 31) → length out ≡ n →
+    ((t : ℕ) → t < n → get_or out t 0 ≡ out_byte R (absorbed R p m) (j + t)) →
+    out ≡ drop j (output R p m (j + n))
+output-from R p m j n out pr rl r8 pc lo h =
+    let L = output R p m (j + n) in
+    let lL : length L ≡ j + n = output-length R p m (j + n) pr rl r8 in
+    ext_get_or 0 out (drop j L) (lo ∙ sym (length-drop j L ∙ omega lL)) (λ t ht.
+      h t (omega (ht, lo))
+      ∙ sym (get_or-drop j L t 0 ∙ output-at R p m (j + n) (j + t) pr rl r8 pc (omega (ht, lo))))
+
+-- ── Steps of the code ─────────────────────────────────────────────────────────────────────
+
+pub get_or-of-some : (l : List ℕ) (i v : ℕ) → get_elem? l i ≡ Some v → get_or l i 0 ≡ v
+get_or-of-some [] i v at = absurd (grind_qf only (at))
+get_or-of-some (x ∷ l) zero v at = grind_qf only (at)
+get_or-of-some (x ∷ l) (suc i) v at = get_or-of-some l i v at
+
+-- The eight bytes that the code reads one at a time, as a list.
+pub eight : (d : List ℕ) (o a0 a1 a2 a3 a4 a5 a6 a7 : ℕ) →
+    get_elem? d o ≡ Some a0 → get_elem? d (o + 1) ≡ Some a1 → get_elem? d (o + 2) ≡ Some a2 →
+    get_elem? d (o + 3) ≡ Some a3 → get_elem? d (o + 4) ≡ Some a4 → get_elem? d (o + 5) ≡ Some a5 →
+    get_elem? d (o + 6) ≡ Some a6 → get_elem? d (o + 7) ≡ Some a7 →
+    (i : ℕ) → i < 8 → get_or [ a0, a1, a2, a3, a4, a5, a6, a7 ] i 0 ≡ get_or d (o + i) 0
+eight d o a0 a1 a2 a3 a4 a5 a6 a7 h0 h1 h2 h3 h4 h5 h6 h7 zero h =
+    let e : o + 0 ≡ o = omega in
+    sym (ap (λ k. get_or d k 0) e ∙ get_or-of-some d o a0 h0)
+eight d o a0 a1 a2 a3 a4 a5 a6 a7 h0 h1 h2 h3 h4 h5 h6 h7 (suc zero) h = sym (get_or-of-some d (o + 1) a1 h1)
+eight d o a0 a1 a2 a3 a4 a5 a6 a7 h0 h1 h2 h3 h4 h5 h6 h7 (suc (suc zero)) h = sym (get_or-of-some d (o + 2) a2 h2)
+eight d o a0 a1 a2 a3 a4 a5 a6 a7 h0 h1 h2 h3 h4 h5 h6 h7 (suc (suc (suc zero))) h = sym (get_or-of-some d (o + 3) a3 h3)
+eight d o a0 a1 a2 a3 a4 a5 a6 a7 h0 h1 h2 h3 h4 h5 h6 h7 (suc (suc (suc (suc zero)))) h = sym (get_or-of-some d (o + 4) a4 h4)
+eight d o a0 a1 a2 a3 a4 a5 a6 a7 h0 h1 h2 h3 h4 h5 h6 h7 (suc (suc (suc (suc (suc zero))))) h = sym (get_or-of-some d (o + 5) a5 h5)
+eight d o a0 a1 a2 a3 a4 a5 a6 a7 h0 h1 h2 h3 h4 h5 h6 h7 (suc (suc (suc (suc (suc (suc zero)))))) h = sym (get_or-of-some d (o + 6) a6 h6)
+eight d o a0 a1 a2 a3 a4 a5 a6 a7 h0 h1 h2 h3 h4 h5 h6 h7 (suc (suc (suc (suc (suc (suc (suc zero))))))) h = sym (get_or-of-some d (o + 7) a7 h7)
+eight d o a0 a1 a2 a3 a4 a5 a6 a7 h0 h1 h2 h3 h4 h5 h6 h7 (suc (suc (suc (suc (suc (suc (suc (suc i)))))))) h = absurd (omega h)
+
+-- One byte, as `append_byte` and `append_bytes` XOR it in.
+pub absorb-byte : (R : ℕ) (s : List ℕ) (k : ℕ) (m : List ℕ) (v : ℕ) → length s ≡ 25 → k < R → R < 200 → v < 256 →
+    Absorbing R s k m → Absorbing R (xor_byte s k v) (k + 1) (m ++ [ v ])
+absorb-byte R s k m v ls kr rl hv ab =
+    absorb-xor R s (xor_byte s k v) k m [ v ] (omega kr) ab (λ n hn.
+      bit-xor_at s (k / 8) (v * 2 ^ (8 * (k % 8)) % 2 ^ 64) n ls (omega (kr, rl)) hn
+      ∙ ap (λ c. xor_bit (bit (to_bits s) n) c) (put-byte k v n hv hn))
+
+-- One lane of eight bytes, as `append_lanes` XORs it in.
+pub absorb-lane : (R : ℕ) (s : List ℕ) (k w : ℕ) (m U : List ℕ) → length s ≡ 25 → k % 8 ≡ 0 → k + 8 ≤ R → R < 200 →
+    length U ≡ 8 → ((z : ℕ) → z < 64 → test_bit w z ≡ test_bit (get_or U (z / 8) 0) (z % 8)) →
+    Absorbing R s k m → Absorbing R (xor_at s (k / 8) w) (k + 8) (m ++ U)
+absorb-lane R s k w m U ls k8 kr rl lu hw ab =
+    subst (λ c. Absorbing R (xor_at s (k / 8) w) (k + c) (m ++ U)) lu
+      (absorb-xor R s (xor_at s (k / 8) w) k m U (omega (kr, lu)) ab (λ n hn.
+        bit-xor_at s (k / 8) w n ls (omega (kr, rl)) hn
+        ∙ ap (λ c. xor_bit (bit (to_bits s) n) c) (put-lane k w n U k8 lu hw hn)))
+
+pub absorbing-eq : {R : ℕ} {s s' : List ℕ} {k k' : ℕ} {m m' : List ℕ} → s ≡ s' → k ≡ k' → m ≡ m' →
+    Absorbing R s k m → Absorbing R s' k' m'
+absorbing-eq {R} {s} {s'} {k} {k'} {m} {m'} es ek em ab =
+    subst (λ x. Absorbing R x k' m') es (subst (λ x. Absorbing R s x m') ek (subst (λ x. Absorbing R s k x) em ab))
+
+pub squeezing-eq : {R : ℕ} {s s' : List ℕ} {k k' j j' : ℕ} {S : List Bool} → s ≡ s' → k ≡ k' → j ≡ j' →
+    Squeezing R s k j S → Squeezing R s' k' j' S
+squeezing-eq {R} {s} {s'} {k} {k'} {j} {j'} {S} es ek ej sq =
+    subst (λ x. Squeezing R x k' j' S) es (subst (λ x. Squeezing R s x j' S) ek (subst (λ x. Squeezing R s k x S) ej sq))
+
+-- The code's `state[k / 8] ^= v << 8 (k % 8)`, read from the lane it replaces, is xor_byte.
+pub xor_byte-eq : (s : List ℕ) (k x v : ℕ) → get_elem? s (k / 8) ≡ Some x →
+    set s (k / 8) (bit_xor x (v * 2 ^ (8 * (k % 8)) % 2 ^ 64)) ≡ xor_byte s k v
+xor_byte-eq s k x v h = ap (λ y. set s (k / 8) (bit_xor y (v * 2 ^ (8 * (k % 8)) % 2 ^ 64))) (sym (get_or-of-some s (k / 8) x h))
+
+-- The code's `state[L] ^= w`, read from the lane it replaces, is xor_at.
+pub xor_at-eq : (s : List ℕ) (L k x w : ℕ) → L ≡ k → get_elem? s L ≡ Some x → set s L (bit_xor x w) ≡ xor_at s k w
+xor_at-eq s L k x w e h = ap (λ y. set s L (bit_xor y w)) (sym (get_or-of-some s L x h)) ∙ ap (λ i. xor_at s i w) e
+
+-- The eight bytes after the first 8c.
+pub lane-bytes : (d : List ℕ) (c w : ℕ) → 8 * c + 8 ≤ length d →
+    ((z : ℕ) → z < 64 → test_bit w z ≡ test_bit (get_or d (c * 8 + z / 8) 0) (z % 8)) →
+    (length (take 8 (drop (8 * c) d)) ≡ 8)
+  × ((z : ℕ) → z < 64 → test_bit w z ≡ test_bit (get_or (take 8 (drop (8 * c) d)) (z / 8) 0) (z % 8))
+lane-bytes d c w h hw =
+    (length-take_of_le 8 (drop (8 * c) d) (omega (length-drop (8 * c) d, h)),
+     λ z hz.
+       let e : c * 8 + z / 8 ≡ 8 * c + z / 8 = omega in
+       hw z hz ∙ ap (λ i. test_bit (get_or d i 0) (z % 8)) e
+       ∙ sym (ap (λ x. test_bit x (z % 8)) (get_or-take 8 (drop (8 * c) d) (z / 8) 0 (omega hz) ∙ get_or-drop (8 * c) d (z / 8) 0)))
+
+-- ── Padding ───────────────────────────────────────────────────────────────────────────────
+
+-- Equal truth, equal test.
+pub eqb-iff : (a c e f : ℕ) → (a ≡ c → e ≡ f) → (e ≡ f → a ≡ c) → eqb a c ≡ eqb e f
+eqb-iff a c e f to fro =
+    let cases : (a ≡ c) ⊎ (a ≢ c) = omega in
+    elim cases [
+      | inl h ↦ (eqb-eq-true_iff a c).1 h ∙ sym ((eqb-eq-true_iff e f).1 (to h))
+      | inr h ↦ (eqb-eq-false_iff a c).1 h ∙ sym ((eqb-eq-false_iff e f).1 (λ q. h (fro q)))
+    ]
+
+-- The top bit of the block's last lane, as the code sets it: bit 8R − 1 of the state.
+pub put-top : (R n : ℕ) → 0 < R → R ≤ 200 → R % 8 ≡ 0 → n < 1600 →
+    cond (eqb (n / 64) (R / 8 - 1)) (test_bit (1 * 2 ^ 63 % 2 ^ 64) (n % 64)) false ≡ eqb n (8 * R - 1)
+put-top R n pr rl r8 hn =
+    let cases : (n / 64 ≡ R / 8 - 1) ⊎ (n / 64 ≢ R / 8 - 1) = omega in
+    elim cases [
+      | inl e ↦
+          ap (λ c. cond c (test_bit (1 * 2 ^ 63 % 2 ^ 64) (n % 64)) false) ((eqb-eq-true_iff (n / 64) (R / 8 - 1)).1 e)
+          ∙ test_bit-two-pow 63 (n % 64)
+          ∙ eqb-iff (n % 64) 63 n (8 * R - 1) (λ h. omega (h, e, r8, pr)) (λ h. omega (h, e, r8, pr))
+      | inr ne ↦
+          ap (λ c. cond c (test_bit (1 * 2 ^ 63 % 2 ^ 64) (n % 64)) false) ((eqb-eq-false_iff (n / 64) (R / 8 - 1)).1 ne)
+          ∙ sym ((eqb-eq-false_iff n (8 * R - 1)).1 (λ h. ne (omega (h, r8, pr))))
+    ]
+
+-- The padding byte at byte k, and the top bit: the padding's bytes after the k taken.
+pub pad-combine : (R p k n : ℕ) → k < R → R ≤ 200 → p < 128 → n < 1600 →
+    xor_bit (test_bit (get_or (replicate k 0 ++ [ p ]) (n / 8) 0) (n % 8)) (eqb n (8 * R - 1))
+    ≡ test_bit (get_or (replicate k 0 ++ padding R p k) (n / 8) 0) (n % 8)
+pad-combine R p k n kr rl hp hn =
+    let P = padding R p k in
+    let lP : length P ≡ R - k = length-of_fn (R - k) (λ i. bit_xor (cond (eqb i 0) p 0) (cond (eqb (k + i) (R - 1)) 128 0)) in
+    let cases : (n / 8 < k) ⊎ ((k ≤ n / 8) × (n / 8 < R)) ⊎ (R ≤ n / 8) = omega in
+    elim cases [
+      | inl lt ↦
+          ap₂ (λ x c. xor_bit (test_bit x (n % 8)) c) (shifted-below k (n / 8) [ p ] lt)
+            ((eqb-eq-false_iff n (8 * R - 1)).1 (λ h. omega (h, lt, kr)))
+          ∙ ap (λ c. xor_bit c false) (zero-test_bit (n % 8))
+          ∙ sym (ap (λ x. test_bit x (n % 8)) (shifted-below k (n / 8) P lt) ∙ zero-test_bit (n % 8))
+      | inr c ↦ elim c [
+          | inl mid ↦
+              let t = n - 8 * k in
+              let first : test_bit (get_or (replicate k 0 ++ [ p ]) (n / 8) 0) (n % 8) ≡ cond (ltb t 8) (test_bit p t) false =
+                  let c2 : (n / 8 ≡ k) ⊎ (k < n / 8) = omega mid.0 in
+                  elim c2 [
+                    | inl e ↦
+                        let z : n / 8 - k ≡ 0 = omega e in
+                        let nt : n % 8 ≡ t = omega e in
+                        ap (λ x. test_bit x (n % 8)) (shifted-above k (n / 8) [ p ] mid.0 ∙ ap (λ j. get_or [ p ] j 0) z)
+                        ∙ ap (λ j. test_bit p j) nt
+                        ∙ sym (ap (λ b. cond b (test_bit p t) false) ((ltb-eq-true_iff t 8).1 (omega e)))
+                    | inr g ↦
+                        ap (λ x. test_bit x (n % 8))
+                          (shifted-above k (n / 8) [ p ] mid.0 ∙ get_or-eq_default [ p ] 0 (omega g))
+                        ∙ zero-test_bit (n % 8)
+                        ∙ sym (ap (λ b. cond b (test_bit p t) false) ((ltb-eq-false_iff t 8).1 (omega g)))
+                  ] in
+              let top : eqb n (8 * R - 1) ≡ eqb t (8 * (R - k) - 1) =
+                  eqb-iff n (8 * R - 1) t (8 * (R - k) - 1) (λ h. omega (h, mid.0, kr)) (λ h. omega (h, mid.0, kr)) in
+              let e1 : n / 8 - k ≡ t / 8 = omega mid.0 in
+              let e2 : n % 8 ≡ t % 8 = omega mid.0 in
+              let rhs : test_bit (get_or (replicate k 0 ++ P) (n / 8) 0) (n % 8) ≡ bit (bytesToBits P) t =
+                  ap (λ x. test_bit x (n % 8)) (shifted-above k (n / 8) P mid.0)
+                  ∙ ap₂ (λ i j. test_bit (get_or P i 0) j) e1 e2
+                  ∙ sym (bit-bytesToBits P t) in
+              ap₂ xor_bit first top
+              ∙ sym (xor_bit-beq (cond (ltb t 8) (test_bit p t) false) (eqb t (8 * (R - k) - 1)))
+              ∙ sym (padding-bit R p k t kr (omega (mid.0, mid.1)))
+              ∙ sym rhs
+          | inr ge ↦
+              ap₂ (λ x c. xor_bit (test_bit x (n % 8)) c)
+                (get_or-eq_default (replicate k 0 ++ [ p ]) 0
+                  (omega (length-append (replicate k 0) [ p ], length-replicate {A = ℕ} k 0, ge, kr)))
+                ((eqb-eq-false_iff n (8 * R - 1)).1 (λ h. omega (h, ge)))
+              ∙ ap (λ c. xor_bit c false) (zero-test_bit (n % 8))
+              ∙ sym (ap (λ x. test_bit x (n % 8))
+                  (get_or-eq_default (replicate k 0 ++ P) 0
+                    (omega (length-append (replicate k 0) P, length-replicate {A = ℕ} k 0, lP, ge, kr)))
+                ∙ zero-test_bit (n % 8))
+        ]
+    ]
+
+-- Padding, as `apply_padding` XORs it in: the padding byte at byte k, and the top bit of byte R − 1.
+pub absorb-pad : (R p : ℕ) (s : List ℕ) (k : ℕ) (m : List ℕ) → 0 < R → R < 200 → R % 8 ≡ 0 → p < 128 → length s ≡ 25 →
+    k < R → Absorbing R s k m →
+    Absorbing R (xor_at (xor_byte s k p) (R / 8 - 1) (1 * 2 ^ 63 % 2 ^ 64)) R (m ++ padding R p k)
+absorb-pad R p s k m pr rl r8 hp ls kr ab =
+    let s1 = xor_byte s k p in
+    let TOP = 1 * 2 ^ 63 % 2 ^ 64 in
+    let ls1 : length s1 ≡ 25 = length-set s (k / 8) (bit_xor (lane s (k / 8)) (p * 2 ^ (8 * (k % 8)) % 2 ^ 64)) ∙ ls in
+    let lP : length (padding R p k) ≡ R - k =
+        length-of_fn (R - k) (λ i. bit_xor (cond (eqb i 0) p 0) (cond (eqb (k + i) (R - 1)) 128 0)) in
+    subst (λ c. Absorbing R (xor_at s1 (R / 8 - 1) TOP) c (m ++ padding R p k)) (omega (lP, kr))
+      (absorb-xor R s (xor_at s1 (R / 8 - 1) TOP) k m (padding R p k) (omega (lP, kr)) ab (λ n hn.
+        let c2 = cond (eqb (n / 64) (R / 8 - 1)) (test_bit TOP (n % 64)) false in
+        bit-xor_at s1 (R / 8 - 1) TOP n ls1 (omega (pr, rl)) hn
+        ∙ ap (λ x. xor_bit x c2)
+            (bit-xor_at s (k / 8) (p * 2 ^ (8 * (k % 8)) % 2 ^ 64) n ls (omega (kr, rl)) hn
+             ∙ ap (λ c. xor_bit (bit (to_bits s) n) c) (put-byte k p n (omega hp) hn))
+        ∙ xor_bit-assoc (bit (to_bits s) n) (test_bit (get_or (replicate k 0 ++ [ p ]) (n / 8) 0) (n % 8)) c2
+        ∙ ap (λ c. xor_bit (bit (to_bits s) n) (xor_bit (test_bit (get_or (replicate k 0 ++ [ p ]) (n / 8) 0) (n % 8)) c))
+            (put-top R n pr (omega rl) r8 hn)
+        ∙ ap (λ c. xor_bit (bit (to_bits s) n) c) (pad-combine R p k n kr (omega rl) hp hn)))
+
+-- While absorbing, the bytes taken are the message's length modulo the rate.
+pub absorbing-mod : (R : ℕ) (s : List ℕ) (k : ℕ) (m : List ℕ) → 0 < R → k < R → Absorbing R s k m → length m % R ≡ k
+absorbing-mod R s k m pr kr ab =
+    let q = (length m - k) / R in
+    let qm : R * q + (length m - k) % R ≡ length m - k = div-add-mod (length m - k) R in
+    (div-mod-unique (length m) R q k pr (omega (qm, ab.1, ab.2)) kr).1
+
+-- A padding byte of SHA-3 or SHAKE has its top bit clear.
+pub pad-small : (p : ℕ) → (p ≡ 6) ⊎ (p ≡ 31) → p < 128
+pad-small p c = elim c [ inl e ↦ omega e | inr e ↦ omega e ]
+
+-- Byte z of lane L, as `store_lane` writes it, is byte 8L + z of the lanes.
+pub lane-byte : (s : List ℕ) (L k x z : ℕ) → L * 8 ≡ k → z < 8 → get_elem? s L ≡ Some x →
+    x / 2 ^ (8 * z) % 256 ≡ byte_of s (k + z)
+lane-byte s L k x z e hz h =
+    let d : (k + z) / 8 ≡ L = omega (e, hz) in
+    let m : (k + z) % 8 ≡ z = omega (e, hz) in
+    sym (ap₂ (λ i c. lane s i / 2 ^ (8 * c) % 256) d m ∙ ap (λ y. y / 2 ^ (8 * z) % 256) (get_or-of-some s L x h))
+
+-- Byte k of the lanes is the next byte of the output.
+pub squeeze-next : (R : ℕ) (s : List ℕ) (k j : ℕ) (S : List Bool) → 0 < R → R < 200 → Squeezing R s k j S → k < R →
+    byte_of s k ≡ out_byte R S j
+squeeze-next R s k j S pr rl sq lt =
+    let e0 : k + 0 ≡ k = omega in
+    let e1 : j + 0 ≡ j = omega in
+    sym (ap (byte_of s) e0) ∙ squeeze-read R s k j 0 S pr rl sq (omega lt) ∙ ap (out_byte R S) e1

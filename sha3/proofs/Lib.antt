@@ -4,4 +4,11 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Auto use with_elements
 from native.Bits use bit_laws
 
-pub ruleset default_tactic = (with_elements, bit_laws)
+pub mod Output
+pub mod Lanes
+pub mod Methods
+pub mod OneShot
+
+from native.List use elements
+
+pub ruleset default_tactic = (with_elements, bit_laws, elements)

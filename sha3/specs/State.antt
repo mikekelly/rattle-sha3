@@ -1,0 +1,47 @@
+-- What a `KeccakState` holds, in the terms of Sponge.antt. The lanes stand for FIPS 202's
+-- 1600 bits through keccak's `to_bits`, as in the contract of `keccak_permute`.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from std.Path use ◌≡◌
+from native.List use drop, length, take
+from std.Bool use Bool, false, true
+from std.List use List
+from std.Logic use ◌⊎◌
+from Rattle.keccak.specs.Keccak use lane, to_bits, xor_at
+from Rattle.sha3.types use sponge-KeccakState
+from Rattle.sha3.specs.Sponge use absorb, absorbed, iterate, xin, zeros
+
+-- Lanes s, with k bytes of the current block of R taken, have absorbed the message m: the
+-- whole blocks before those k bytes are absorbed, and the k bytes are XORed into the state.
+-- k may be R, before the block is permuted.
+abbrev pub Absorbing : ℕ → List ℕ → ℕ → List ℕ → Type 0
+Absorbing R s k m =
+    (k ≤ R) × (k ≤ length m) × ((length m - k) % R ≡ 0)
+  × (to_bits s ≡ xin (absorb R zeros (take (length m - k) m) ((length m - k) / R)) (drop (length m - k) m))
+
+-- Lanes s, at byte k of a block of R, have given the first j bytes of output from the state
+-- S. k may be R, before the next permutation.
+abbrev pub Squeezing : ℕ → List ℕ → ℕ → ℕ → List Bool → Type 0
+Squeezing R s k j S = (k ≤ R) × (k ≤ j) × ((j - k) % R ≡ 0) × (to_bits s ≡ iterate ((j - k) / R) S)
+
+-- A state that has absorbed the message m, and not yet padded it.
+abbrev pub Absorbed : sponge-KeccakState → List ℕ → Type 0
+Absorbed st m = (st.squeeze_mode ≡ false) × Absorbing st.input_block_size st.state st.state_index m
+
+-- A state that has padded the message m and given the first j bytes of its output.
+abbrev pub Squeezed : sponge-KeccakState → List ℕ → ℕ → Type 0
+Squeezed st m j =
+    (st.squeeze_mode ≡ true)
+  × Squeezing st.input_block_size st.state st.state_index j (absorbed st.input_block_size st.padding_value m)
+
+-- Either: the message m, and j bytes of its output given (none, while absorbing).
+abbrev pub Holds : sponge-KeccakState → List ℕ → ℕ → Type 0
+Holds st m j = (Absorbed st m × (j ≡ 0)) ⊎ Squeezed st m j
+
+-- The code's XOR of the byte v into byte k of the lanes s, little-endian.
+abbrev pub xor_byte : List ℕ → ℕ → ℕ → List ℕ
+xor_byte s k v = xor_at s (k / 8) (v * 2 ^ (8 * (k % 8)) % 2 ^ 64)
+
+-- Byte k of the lanes s, little-endian.
+abbrev pub byte_of : List ℕ → ℕ → ℕ
+byte_of s k = lane s (k / 8) / 2 ^ (8 * (k % 8)) % 256

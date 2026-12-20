@@ -1,0 +1,60 @@
+-- The sponge on bytes, as the code runs it: whole blocks of R bytes, a last block padded at
+-- the byte level, and an output stream read a byte at a time. proofs/Output.antt proves that
+-- it is FIPS 202's SPONGE, so that `output` below is FIPS 202's KECCAK[c] on the bits of the
+-- message with its domain bits. These are the terms of the sponge's contracts.
+--
+-- It imports only the twin and AnTT's own libraries.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+from native.Bool use eqb
+from native.List use drop, length, replicate, take
+from std.Bool use Bool, cond, false
+from std.List use List, ◌++◌
+from Rattle.fips202.specs.Fips202 use
+    KECCAK, KECCAK_f, b, bitsToBytes, bits_xor, byte_at, bytesToBits, hashSuffix, of_fn, xofSuffix,
+    zero_extend
+
+-- S ⊕ (P ‖ 0^c) of Algorithm 8, step 6, with P the bits of the bytes T: T goes into the first
+-- 8|T| bits of the state S.
+abbrev pub xin : List Bool → List ℕ → List Bool
+xin S T = bits_xor S (zero_extend (bytesToBits T) b)
+
+-- The state 0^b of step 5.
+abbrev pub zeros : List Bool
+zeros = replicate b false
+
+-- Absorbing n blocks of R bytes from B into S: step 6, a block at a time.
+abbrev pub absorb : ℕ → List Bool → List ℕ → ℕ → List Bool
+absorb R S B zero = S
+absorb R S B (suc n) = absorb R (KECCAK_f (xin S (take R B))) (drop R B) n
+
+-- The domain bits that the padding byte p carries before pad10*1's first 1 (§B.2): 01 for
+-- SHA-3, whose padding byte is 0x06, and 1111 for SHAKE, whose padding byte is 0x1f.
+abbrev pub domain : ℕ → List Bool
+domain p = cond (eqb p 6) hashSuffix xofSuffix
+
+-- The padding of a message whose last block has k of its R bytes: the padding byte p, zeros,
+-- and the top bit of the block's last byte, which is p's byte too when k = R - 1.
+abbrev pub padding : ℕ → ℕ → ℕ → List ℕ
+padding R p k = of_fn (R - k) (λ i. bit_xor (cond (eqb i 0) p 0) (cond (eqb (k + i) (R - 1)) 128 0))
+
+abbrev pub padded : ℕ → ℕ → List ℕ → List ℕ
+padded R p m = m ++ padding R p (length m % R)
+
+-- The state that squeezing starts from: the padded message, absorbed.
+abbrev pub absorbed : ℕ → ℕ → List ℕ → List Bool
+absorbed R p m = absorb R zeros (padded R p m) (length (padded R p m) / R)
+
+-- The state after n more permutations.
+abbrev pub iterate : ℕ → List Bool → List Bool
+iterate zero S = S
+iterate (suc n) S = KECCAK_f (iterate n S)
+
+-- Byte j of the output stream from S: Trunc_r of each state in turn, as bytes (steps 7 to 10).
+abbrev pub out_byte : ℕ → List Bool → ℕ → ℕ
+out_byte R S j = byte_at (iterate (j / R) S) (j % R)
+
+-- The first n bytes of output for the message m, by a sponge of R bytes a block with the
+-- padding byte p: FIPS 202's KECCAK[c] with c = 1600 − 8R, on the bits of m and the domain bits.
+abbrev pub output : ℕ → ℕ → List ℕ → ℕ → List ℕ
+output R p m n = bitsToBytes (KECCAK (b - 8 * R) (bytesToBits m ++ domain p) (8 * n))

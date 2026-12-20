@@ -1,0 +1,564 @@
+-- The byte sponge of specs/Sponge.antt is FIPS 202's SPONGE: `output` reads, byte by byte,
+-- the stream that squeezing `absorbed` gives, and longer outputs extend shorter ones. And
+-- the six functions of the twin are `output` at their rates, padding bytes and lengths.
+-- Lemmas that cite no goal, on the twin's definitions alone.
+
+from Prim.Native.Nat use bit_xor, min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bits use test_bit, test_bit-bit_xor, test_bit-two-pow, test_bit_def, two-pow-pos, zero-test_bit
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb-eq-false_iff, leb-eq-true_iff, ltb
+from native.List use
+    drop, drop-drop, drop_left, ext_get_or, get_or, get_or-append, get_or-append_right, get_or-drop,
+    get_or-eq_default, get_or-replicate, get_or-take, length, length-append, length-drop,
+    length-replicate, length-take, length-take_of_le, replicate, take, take-append-drop, take_left
+from native.Nat use
+    div-add-mod, div-div-eq-div-mul, div-eq_of_lt-le, le-mul_of_pos_right, mod-eq_of_lt, mod-lt, mod-one,
+    mod_def, mul-div-mul_left, pow-suc
+from std.Bool use Bool, beq, cond, false, not, true
+from std.List use List, [], append_assoc, foldl, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.fips202.specs.Fips202 use
+    KECCAK_f, KECCAK_p, SHA3_224, SHA3_256, SHA3_384, SHA3_512, SHAKE128, SHAKE256, SPONGE_absorb,
+    SPONGE_squeeze, Trunc, b, bit, bitsToBytes, bits_xor, blocks, byte_at, bytesToBits, hashSuffix,
+    indices, lane, of_fn, pad10*1, padLen_j, rounds, sha3_224, sha3_256, sha3_384, sha3_512, shake128,
+    shake256, stringToState, w, xofSuffix, xor_bit, zero_extend
+from Rattle.sha3.specs.Sponge use absorb, absorbed, domain, iterate, out_byte, output, padded, padding, xin, zeros
+
+-- ── Lists made by of_fn ───────────────────────────────────────────────────────────────────
+
+pub length-indices : (k n : ℕ) → length (indices k n) ≡ n
+length-indices k zero = refl
+length-indices k (suc n) = ap suc (length-indices (suc k) n)
+
+pub length-map-indices {ℓ} : {A : Type ℓ} (f : ℕ → A) (k n : ℕ) → length (map f (indices k n)) ≡ n
+length-map-indices f k zero = refl
+length-map-indices f k (suc n) = ap suc (length-map-indices f (suc k) n)
+
+pub length-of_fn {ℓ} : {A : Type ℓ} (n : ℕ) (f : ℕ → A) → length (of_fn n f) ≡ n
+length-of_fn n f = length-map-indices f 0 n
+
+pub get_or-indices {ℓ} : {A : Type ℓ} (f : ℕ → A) (k n i : ℕ) (d : A) → i < n → get_or (map f (indices k n)) i d ≡ f (k + i)
+get_or-indices f k zero i d h = absurd omega
+get_or-indices f k (suc n) zero d h = let e : k ≡ k + 0 = omega in ap f e
+get_or-indices f k (suc n) (suc i) d h =
+    let e : suc k + i ≡ k + suc i = omega in
+    get_or-indices f (suc k) n i d omega ∙ ap f e
+
+pub get_or-of_fn {ℓ} : {A : Type ℓ} (n : ℕ) (f : ℕ → A) (i : ℕ) (d : A) → i < n → get_or (of_fn n f) i d ≡ f i
+get_or-of_fn n f i d h = let e : 0 + i ≡ i = omega in get_or-indices f 0 n i d h ∙ ap f e
+
+-- ── Bits of bytes, and bytes of bits ──────────────────────────────────────────────────────
+
+pub length-bytesToBits : (B : List ℕ) → length (bytesToBits B) ≡ 8 * length B
+length-bytesToBits B = length-of_fn (8 * length B) (λ i. test_bit (get_or B (i / 8) 0) (i % 8))
+
+-- Bit i of the bits of B is bit i % 8 of byte i / 8, a byte past the end being 0.
+pub bit-bytesToBits : (B : List ℕ) (i : ℕ) → bit (bytesToBits B) i ≡ test_bit (get_or B (i / 8) 0) (i % 8)
+bit-bytesToBits B i =
+    let g = λ (i : ℕ). test_bit (get_or B (i / 8) 0) (i % 8) in
+    let cases : (i < 8 * length B) ⊎ (8 * length B ≤ i) = omega in
+    elim cases [
+      | inl lt ↦ get_or-of_fn (8 * length B) g i false lt
+      | inr ge ↦
+          let past : get_or (bytesToBits B) i false ≡ false =
+              get_or-eq_default (bytesToBits B) false (subst (λ n. n ≤ i) (sym (length-bytesToBits B)) ge) in
+          let zero_byte : get_or B (i / 8) 0 ≡ 0 = get_or-eq_default B 0 omega in
+          past ∙ sym (ap (λ x. test_bit x (i % 8)) zero_byte ∙ zero-test_bit (i % 8))
+    ]
+
+pub length-bitsToBytes : (X : List Bool) → length (bitsToBytes X) ≡ length X / 8
+length-bitsToBytes X = length-of_fn (length X / 8) (λ i. byte_at X i)
+
+pub get_or-bitsToBytes : (X : List Bool) (j : ℕ) → j < length X / 8 → get_or (bitsToBytes X) j 0 ≡ byte_at X j
+get_or-bitsToBytes X j h = get_or-of_fn (length X / 8) (λ i. byte_at X i) j 0 h
+
+-- XORing bytes into a state: bit n of xin S T is bit n of S, XORed with bit n of T's bits.
+pub length-xin : (S : List Bool) (T : List ℕ) → length (xin S T) ≡ length S
+length-xin S T = length-of_fn (length S) (λ i. xor_bit (bit S i) (bit (zero_extend (bytesToBits T) b) i))
+
+pub bit-xin : (S : List Bool) (T : List ℕ) (n : ℕ) → n < 1600 → n < length S →
+    bit (xin S T) n ≡ xor_bit (bit S n) (test_bit (get_or T (n / 8) 0) (n % 8))
+bit-xin S T n h1 h2 =
+    let V = bytesToBits T in
+    let cut : cond (ltb n (length V)) (bit V n) false ≡ bit V n =
+        let cases : (n < length V) ⊎ (length V ≤ n) = omega in
+        elim cases [
+          | inl lt ↦
+              let t : ltb n (length V) ≡ true = grind in
+              ap (λ c. cond c (bit V n) false) t
+          | inr ge ↦
+              let f : ltb n (length V) ≡ false = grind in
+              ap (λ c. cond c (bit V n) false) f ∙ sym (get_or-eq_default V false ge)
+        ] in
+    let ze : bit (zero_extend V b) n ≡ bit V n =
+        get_or-of_fn 1600 (λ i. cond (ltb i (length V)) (bit V i) false) n false h1 ∙ cut in
+    get_or-of_fn (length S) (λ i. xor_bit (bit S i) (bit (zero_extend V b) i)) n false h2
+    ∙ ap (λ c. xor_bit (bit S n) c) (ze ∙ bit-bytesToBits T n)
+
+-- A sum over indices k to k + n − 1 depends only on the summands there.
+foldl-indices-ext : (g h : ℕ → ℕ) (a k n : ℕ) → ((i : ℕ) → k ≤ i → i < k + n → g i ≡ h i) →
+    foldl (λ acc j. acc + g j) a (indices k n) ≡ foldl (λ acc j. acc + h j) a (indices k n)
+foldl-indices-ext g h a k zero e = refl
+foldl-indices-ext g h a k (suc n) e =
+    let hd : a + g k ≡ a + h k = ap (λ x. a + x) (e k omega omega) in
+    ap (λ x. foldl (λ acc j. acc + g j) x (indices (suc k) n)) hd
+    ∙ foldl-indices-ext g h (a + h k) (suc k) n (λ i p q. e i omega omega)
+
+-- Byte i of X depends only on bits 8i to 8i + 7 of X.
+pub byte_at-ext : (X Y : List Bool) (i k : ℕ) → ((z : ℕ) → z < 8 → bit X (8 * i + z) ≡ bit Y (8 * k + z)) → byte_at X i ≡ byte_at Y k
+byte_at-ext X Y i k e =
+    foldl-indices-ext (λ j. cond (bit X (8 * i + j)) (2 ^ j) 0) (λ j. cond (bit Y (8 * k + j)) (2 ^ j) 0) 0 0 8
+      (λ j p q. ap (λ c. cond c (2 ^ j) 0) (e j omega))
+
+-- Bit k of v adds 2^k to v's low k bits.
+mod-two-pow-step : (v k : ℕ) → v % 2 ^ suc k ≡ v % 2 ^ k + cond (test_bit v k) (2 ^ k) 0
+mod-two-pow-step v k =
+    let P = 2 ^ k in
+    let pos : 0 < P = two-pow-pos k in
+    let q = v / P in
+    let dm : P * q + v % P ≡ v = div-add-mod v P in
+    let rl : v % P < P = mod-lt v pos in
+    let q2 : 2 * (q / 2) + q % 2 ≡ q = div-add-mod q 2 in
+    let ps : 2 ^ suc k ≡ P * 2 = pow-suc 2 k in
+    let tb : test_bit v k ≡ eqb (q % 2) 1 = test_bit_def v k in
+    let cases : (q % 2 ≡ 0) ⊎ (q % 2 ≡ 1) = omega in
+    elim cases [
+      | inl c0 ↦
+          let e1 : P * q ≡ P * (2 * (q / 2) + 0) = ap (λ x. P * x) (sym q2 ∙ ap (λ c. 2 * (q / 2) + c) c0) in
+          let dv : v / (P * 2) ≡ q / 2 = div-eq_of_lt-le (P * 2) (omega (e1, dm, rl)) (omega (e1, dm, rl)) in
+          let md : v % (P * 2) ≡ v % P = mod_def v (P * 2) ∙ ap (λ x. v - P * 2 * x) dv ∙ omega (e1, dm, rl) in
+          let cz : cond (test_bit v k) P 0 ≡ 0 = ap (λ t. cond t P 0) (tb ∙ ap (λ c. eqb c 1) c0) in
+          ap (λ x. v % x) ps ∙ md ∙ sym (ap (λ x. v % P + x) cz ∙ omega)
+      | inr c1 ↦
+          let e1 : P * q ≡ P * (2 * (q / 2) + 1) = ap (λ x. P * x) (sym q2 ∙ ap (λ c. 2 * (q / 2) + c) c1) in
+          let dv : v / (P * 2) ≡ q / 2 = div-eq_of_lt-le (P * 2) (omega (e1, dm, rl)) (omega (e1, dm, rl)) in
+          let md : v % (P * 2) ≡ v % P + P = mod_def v (P * 2) ∙ ap (λ x. v - P * 2 * x) dv ∙ omega (e1, dm, rl) in
+          let co : cond (test_bit v k) P 0 ≡ P = ap (λ t. cond t P 0) (tb ∙ ap (λ c. eqb c 1) c1) in
+          ap (λ x. v % x) ps ∙ md ∙ sym (ap (λ x. v % P + x) co)
+    ]
+
+-- The sum over bits k to k + n − 1 of v, added to v's low k bits, is its low k + n bits.
+sum-bits : (v a k n : ℕ) →
+    foldl (λ acc j. acc + cond (test_bit v j) (2 ^ j) 0) (a + v % 2 ^ k) (indices k n) ≡ a + v % 2 ^ (k + n)
+sum-bits v a k zero = let e : k ≡ k + 0 = omega in ap (λ x. a + v % 2 ^ x) e
+sum-bits v a k (suc n) =
+    let step : a + v % 2 ^ k + cond (test_bit v k) (2 ^ k) 0 ≡ a + v % 2 ^ suc k = omega (mod-two-pow-step v k) in
+    let e : suc k + n ≡ k + suc n = omega in
+    ap (λ x. foldl (λ acc j. acc + cond (test_bit v j) (2 ^ j) 0) x (indices (suc k) n)) step
+    ∙ sum-bits v a (suc k) n ∙ ap (λ x. a + v % 2 ^ x) e
+
+-- A byte whose eight bits are those of v < 256 is v.
+pub byte_at-of-bits : (X : List Bool) (i v : ℕ) → v < 256 → ((z : ℕ) → z < 8 → bit X (8 * i + z) ≡ test_bit v z) → byte_at X i ≡ v
+byte_at-of-bits X i v h e =
+    let start : 0 ≡ 0 + v % 2 ^ 0 = omega (mod-one v) in
+    foldl-indices-ext (λ j. cond (bit X (8 * i + j)) (2 ^ j) 0) (λ j. cond (test_bit v j) (2 ^ j) 0) 0 0 8
+      (λ j p q. ap (λ c. cond c (2 ^ j) 0) (e j omega))
+    ∙ ap (λ x. foldl (λ acc j. acc + cond (test_bit v j) (2 ^ j) 0) x (indices 0 8)) start
+    ∙ sum-bits v 0 0 8 ∙ omega (mod-eq_of_lt h)
+
+-- ── Squeezing ─────────────────────────────────────────────────────────────────────────────
+
+pub length-KECCAK_f : (S : List Bool) → length (KECCAK_f S) ≡ 1600
+unfolding KECCAK_f KECCAK_p
+length-KECCAK_f S =
+    length-of_fn {A = Bool} 1600 (λ i. let ln = i / w in bit (lane (rounds 24 0 (stringToState S)) (ln % 5) (ln / 5)) (i % w))
+
+pub length-iterate : (n : ℕ) (S : List Bool) → length S ≡ 1600 → length (iterate n S) ≡ 1600
+length-iterate zero S h = h
+length-iterate (suc n) S h = length-KECCAK_f (iterate n S)
+
+squeeze-done : (r d n : ℕ) (Z S : List Bool) → d ≤ length Z → SPONGE_squeeze KECCAK_f r d (suc n) Z S ≡ Trunc d Z
+squeeze-done r d n Z S h =
+    ap (λ c. cond c (Trunc d Z) (SPONGE_squeeze KECCAK_f r d n (Z ++ Trunc r S) (KECCAK_f S))) ((leb-eq-true_iff d (length Z)).1 h)
+
+squeeze-more : (r d n : ℕ) (Z S : List Bool) → length Z < d →
+    SPONGE_squeeze KECCAK_f r d (suc n) Z S ≡ SPONGE_squeeze KECCAK_f r d n (Z ++ Trunc r S) (KECCAK_f S)
+squeeze-more r d n Z S h =
+    ap (λ c. cond c (Trunc d Z) (SPONGE_squeeze KECCAK_f r d n (Z ++ Trunc r S) (KECCAK_f S))) ((leb-eq-false_iff d (length Z)).1 h)
+
+-- What squeezing gives: bit i is bit i % r of the state after i / r more permutations.
+abbrev Stream : ℕ → List Bool → ℕ → List Bool → Type 0
+Stream r S0 d X = (length X ≡ d) × ((i : ℕ) → i < d → bit X i ≡ bit (iterate (i / r) S0) (i % r))
+
+-- With q blocks squeezed into Z, and fuel n enough for d bits.
+squeeze-from : (r d : ℕ) (S0 : List Bool) → 0 < r → r ≤ 1600 → length S0 ≡ 1600 →
+    (n q : ℕ) (Z : List Bool) → Stream r S0 (q * r) Z → d ≤ q * r + n * r →
+    Stream r S0 d (SPONGE_squeeze KECCAK_f r d n Z (iterate q S0))
+squeeze-from r d S0 pr rle hS zero q Z hZ fuel =
+    (length-take_of_le d Z (omega (hZ.0, fuel)),
+     λ i lt. get_or-take d Z i false lt ∙ hZ.1 i omega)
+squeeze-from r d S0 pr rle hS (suc n) q Z hZ fuel =
+    let cases : (d ≤ length Z) ⊎ (length Z < d) = omega (hZ.0) in
+    elim cases [
+      | inl done ↦
+          let e = squeeze-done r d n Z (iterate q S0) done in
+          (ap length e ∙ length-take_of_le d Z done,
+           λ i lt. ap (λ X. bit X i) e ∙ get_or-take d Z i false lt ∙ hZ.1 i omega)
+      | inr more ↦
+          let S = iterate q S0 in
+          let lS : length S ≡ 1600 = length-iterate q S0 hS in
+          let lT : length (Trunc r S) ≡ r = length-take_of_le r S (omega lS) in
+          let lZ' : length (Z ++ Trunc r S) ≡ suc q * r = length-append Z (Trunc r S) ∙ omega (hZ.0, lT) in
+          let bits : (i : ℕ) → i < suc q * r → bit (Z ++ Trunc r S) i ≡ bit (iterate (i / r) S0) (i % r) =
+              λ i lt.
+                let split : (i < q * r) ⊎ (q * r ≤ i) = omega in
+                elim split [
+                  | inl lo ↦ get_or-append Z (Trunc r S) false i (omega (hZ.0, lo)) ∙ hZ.1 i lo
+                  | inr hi ↦
+                      let dq : i / r ≡ q = div-eq_of_lt-le r hi (omega lt) in
+                      let mq : i % r ≡ i - q * r = mod_def i r ∙ ap (λ x. i - r * x) dq ∙ omega in
+                      get_or-append_right Z (Trunc r S) false i (omega (hZ.0, hi))
+                      ∙ get_or-take r S (i - length Z) false (omega (hZ.0, lt))
+                      ∙ ap₂ (λ a c. bit (iterate a S0) c) (sym dq) (ap (λ x. i - x) hZ.0 ∙ sym mq)
+                ] in
+          let rest = squeeze-from r d S0 pr rle hS n (suc q) (Z ++ Trunc r S) (lZ', bits) (omega fuel) in
+          let e = squeeze-more r d n Z S more in
+          (ap length e ∙ rest.0, λ i lt. ap (λ X. bit X i) e ∙ rest.1 i lt)
+    ]
+
+pub squeeze-stream : (r d : ℕ) (S0 : List Bool) → 0 < r → r ≤ 1600 → length S0 ≡ 1600 →
+    (length (SPONGE_squeeze KECCAK_f r d d [] S0) ≡ d)
+  × ((i : ℕ) → i < d → bit (SPONGE_squeeze KECCAK_f r d d [] S0) i ≡ bit (iterate (i / r) S0) (i % r))
+squeeze-stream r d S0 pr rle hS =
+    squeeze-from r d S0 pr rle hS d 0 [] (omega, λ i lt. absurd (omega lt)) (omega (le-mul_of_pos_right d pr))
+
+-- ── Absorbing ─────────────────────────────────────────────────────────────────────────────
+
+pub take-bytesToBits : (a : ℕ) (B : List ℕ) → take (8 * a) (bytesToBits B) ≡ bytesToBits (take a B)
+take-bytesToBits a B =
+    let ls : length (take (8 * a) (bytesToBits B)) ≡ length (bytesToBits (take a B)) =
+        length-take (8 * a) (bytesToBits B) ∙ ap (λ x. min (8 * a) x) (length-bytesToBits B)
+        ∙ omega (length-take a B) ∙ sym (length-bytesToBits (take a B)) in
+    ext_get_or false (take (8 * a) (bytesToBits B)) (bytesToBits (take a B)) ls (λ i lt.
+      let lt' : i < 8 * a = omega (lt, length-take (8 * a) (bytesToBits B)) in
+      get_or-take (8 * a) (bytesToBits B) i false lt' ∙ bit-bytesToBits B i
+      ∙ ap (λ x. test_bit x (i % 8)) (sym (get_or-take a B (i / 8) 0 omega))
+      ∙ sym (bit-bytesToBits (take a B) i))
+
+pub drop-bytesToBits : (a : ℕ) (B : List ℕ) → drop (8 * a) (bytesToBits B) ≡ bytesToBits (drop a B)
+drop-bytesToBits a B =
+    let ls : length (drop (8 * a) (bytesToBits B)) ≡ length (bytesToBits (drop a B)) =
+        length-drop (8 * a) (bytesToBits B) ∙ ap (λ x. x - 8 * a) (length-bytesToBits B)
+        ∙ omega (length-drop a B) ∙ sym (length-bytesToBits (drop a B)) in
+    ext_get_or false (drop (8 * a) (bytesToBits B)) (bytesToBits (drop a B)) ls (λ i lt.
+      let d : (8 * a + i) / 8 ≡ a + i / 8 = omega in
+      let r : (8 * a + i) % 8 ≡ i % 8 = omega in
+      get_or-drop (8 * a) (bytesToBits B) i false ∙ bit-bytesToBits B (8 * a + i)
+      ∙ ap₂ (λ k z. test_bit (get_or B k 0) z) d r
+      ∙ ap (λ x. test_bit x (i % 8)) (sym (get_or-drop a B (i / 8) 0))
+      ∙ sym (bit-bytesToBits (drop a B) i))
+
+-- Step 6 of Algorithm 8, a block at a time from block k on.
+absorb-from : (R : ℕ) (B : List ℕ) (n k : ℕ) (S : List Bool) →
+    foldl (λ S Pi. KECCAK_f (bits_xor S (zero_extend Pi b))) S
+      (map (λ i. take (8 * R) (drop (i * (8 * R)) (bytesToBits B))) (indices k n))
+    ≡ absorb R S (drop (k * R) B) n
+absorb-from R B zero k S = refl
+absorb-from R B (suc n) k S =
+    let e : k * (8 * R) ≡ 8 * (k * R) = omega in
+    let blk : take (8 * R) (drop (k * (8 * R)) (bytesToBits B)) ≡ bytesToBits (take R (drop (k * R) B)) =
+        ap (λ x. take (8 * R) (drop x (bytesToBits B))) e
+        ∙ ap (take (8 * R)) (drop-bytesToBits (k * R) B) ∙ take-bytesToBits R (drop (k * R) B) in
+    let S' = KECCAK_f (xin S (take R (drop (k * R) B))) in
+    let step : KECCAK_f (bits_xor S (zero_extend (take (8 * R) (drop (k * (8 * R)) (bytesToBits B))) b)) ≡ S' =
+        ap (λ X. KECCAK_f (bits_xor S (zero_extend X b))) blk in
+    let ek : suc k * R ≡ k * R + R = omega in
+    let rest : drop (suc k * R) B ≡ drop R (drop (k * R) B) =
+        ap (λ x. drop x B) ek ∙ sym (drop-drop R (k * R) B) in
+    ap (λ X. foldl (λ S Pi. KECCAK_f (bits_xor S (zero_extend Pi b))) X
+          (map (λ i. take (8 * R) (drop (i * (8 * R)) (bytesToBits B))) (indices (suc k) n))) step
+    ∙ absorb-from R B n (suc k) S'
+    ∙ ap (λ X. absorb R S' X n) rest
+
+-- FIPS 202's absorbing, of the bits of B, is `absorb` on its bytes.
+pub SPONGE_absorb-bytes : (R : ℕ) (B : List ℕ) → 0 < R →
+    SPONGE_absorb KECCAK_f (8 * R) (bytesToBits B) ≡ absorb R zeros B (length B / R)
+SPONGE_absorb-bytes R B pr =
+    let nb : length (bytesToBits B) / (8 * R) ≡ length B / R =
+        ap (λ x. x / (8 * R)) (length-bytesToBits B) ∙ mul-div-mul_left (length B) R (omega) in
+    let e0 : 0 * R ≡ 0 = omega in
+    ap (λ n. foldl (λ S Pi. KECCAK_f (bits_xor S (zero_extend Pi b))) zeros
+          (map (λ i. take (8 * R) (drop (i * (8 * R)) (bytesToBits B))) (indices 0 n))) nb
+    ∙ absorb-from R B (length B / R) 0 zeros
+    ∙ ap (λ X. absorb R zeros X (length B / R)) (ap (λ x. drop x B) e0)
+
+length-fold : (S : List Bool) (L : List (List Bool)) → length S ≡ 1600 →
+    length (foldl (λ S Pi. KECCAK_f (bits_xor S (zero_extend Pi b))) S L) ≡ 1600
+length-fold S [] h = h
+length-fold S (x ∷ L) h = length-fold (KECCAK_f (bits_xor S (zero_extend x b))) L (length-KECCAK_f _)
+
+pub length-SPONGE_absorb : (r : ℕ) (P : List Bool) → length (SPONGE_absorb KECCAK_f r P) ≡ 1600
+length-SPONGE_absorb r P = length-fold zeros (blocks P r) (length-replicate b false)
+
+-- ── Padding ───────────────────────────────────────────────────────────────────────────────
+
+pub bytesToBits-append : (A B : List ℕ) → bytesToBits (A ++ B) ≡ bytesToBits A ++ bytesToBits B
+bytesToBits-append A B =
+    let X = bytesToBits (A ++ B) in
+    sym (take-append-drop (8 * length A) X)
+    ∙ ap₂ (λ u v. u ++ v)
+        (take-bytesToBits (length A) (A ++ B) ∙ ap bytesToBits (take_left A B))
+        (drop-bytesToBits (length A) (A ++ B) ∙ ap bytesToBits (drop_left A B))
+
+eqb-iff : (a c d e : ℕ) → ((a ≡ c) → (d ≡ e)) → ((d ≡ e) → (a ≡ c)) → eqb a c ≡ eqb d e
+eqb-iff a c d e f g =
+    let cases : (a ≡ c) ⊎ (a ≢ c) = elim (eqb a c) as (λ x. eqb a c ≡ x → (a ≡ c) ⊎ (a ≢ c)) [
+        | true ↦ λ h. inl ((eqb-eq-true_iff a c).0 h)
+        | false ↦ λ h. inr ((eqb-eq-false_iff a c).0 h)
+      ] refl in
+    elim cases [
+      | inl eq ↦ (eqb-eq-true_iff a c).1 eq ∙ sym ((eqb-eq-true_iff d e).1 (f eq))
+      | inr ne ↦ (eqb-eq-false_iff a c).1 ne ∙ sym ((eqb-eq-false_iff d e).1 (λ h. ne (g h)))
+    ]
+
+-- Bit t of the padding's bytes: p's bits in its first byte, and bit 7 of its last byte.
+pub padding-bit : (R p k t : ℕ) → k < R → t < 8 * (R - k) →
+    bit (bytesToBits (padding R p k)) t ≡ not (beq (cond (ltb t 8) (test_bit p t) false) (eqb t (8 * (R - k) - 1)))
+padding-bit R p k t kr lt =
+    let F = λ (i : ℕ). bit_xor (cond (eqb i 0) p 0) (cond (eqb (k + i) (R - 1)) 128 0) in
+    let first : test_bit (cond (eqb (t / 8) 0) p 0) (t % 8) ≡ cond (ltb t 8) (test_bit p t) false =
+        let cases : (t < 8) ⊎ (8 ≤ t) = omega in
+        elim cases [
+          | inl lo ↦
+              let e1 : eqb (t / 8) 0 ≡ true = (eqb-eq-true_iff (t / 8) 0).1 omega in
+              let e2 : ltb t 8 ≡ true = grind in
+              let e3 : t % 8 ≡ t = omega in
+              ap₂ (λ c z. test_bit (cond c p 0) z) e1 e3 ∙ ap (λ c. cond c (test_bit p t) false) (sym e2)
+          | inr hi ↦
+              let e1 : eqb (t / 8) 0 ≡ false = (eqb-eq-false_iff (t / 8) 0).1 (λ h. absurd (omega h)) in
+              let e2 : ltb t 8 ≡ false = grind in
+              ap (λ c. test_bit (cond c p 0) (t % 8)) e1 ∙ zero-test_bit (t % 8)
+              ∙ ap (λ c. cond c (test_bit p t) false) (sym e2)
+        ] in
+    let last : test_bit (cond (eqb (k + t / 8) (R - 1)) 128 0) (t % 8) ≡ eqb t (8 * (R - k) - 1) =
+        let cases : (k + t / 8 ≡ R - 1) ⊎ (k + t / 8 ≢ R - 1) =
+            elim (eqb (k + t / 8) (R - 1)) as (λ x. eqb (k + t / 8) (R - 1) ≡ x → (k + t / 8 ≡ R - 1) ⊎ (k + t / 8 ≢ R - 1)) [
+              | true ↦ λ h. inl ((eqb-eq-true_iff (k + t / 8) (R - 1)).0 h)
+              | false ↦ λ h. inr ((eqb-eq-false_iff (k + t / 8) (R - 1)).0 h)
+            ] refl in
+        elim cases [
+          | inl at ↦
+              ap (λ c. test_bit (cond c 128 0) (t % 8)) ((eqb-eq-true_iff (k + t / 8) (R - 1)).1 at)
+              ∙ test_bit-two-pow 7 (t % 8)
+              ∙ eqb-iff (t % 8) 7 t (8 * (R - k) - 1) (λ h. omega (h, at)) (λ h. omega (h, at))
+          | inr ne ↦
+              let off : eqb t (8 * (R - k) - 1) ≡ false = (eqb-eq-false_iff t (8 * (R - k) - 1)).1 (λ h. ne (omega h)) in
+              ap (λ c. test_bit (cond c 128 0) (t % 8)) ((eqb-eq-false_iff (k + t / 8) (R - 1)).1 ne)
+              ∙ zero-test_bit (t % 8) ∙ sym off
+        ] in
+    bit-bytesToBits (padding R p k) t
+    ∙ ap (λ x. test_bit x (t % 8)) (get_or-of_fn (R - k) F (t / 8) 0 omega)
+    ∙ test_bit-bit_xor (cond (eqb (t / 8) 0) p 0) (cond (eqb (k + t / 8) (R - 1)) 128 0) (t % 8)
+    ∙ ap₂ (λ u v. not (beq u v)) first last
+
+-- The domain bits are p's low bits, and a 1 follows them in p.
+dom6 : (t : ℕ) → t < 8 → test_bit 6 t ≡ cond (ltb t 2) (bit hashSuffix t) (eqb t 2)
+unfolding test_bit
+dom6 zero h = refl
+dom6 (suc zero) h = refl
+dom6 (suc (suc zero)) h = refl
+dom6 (suc (suc (suc zero))) h = refl
+dom6 (suc (suc (suc (suc zero)))) h = refl
+dom6 (suc (suc (suc (suc (suc zero))))) h = refl
+dom6 (suc (suc (suc (suc (suc (suc zero)))))) h = refl
+dom6 (suc (suc (suc (suc (suc (suc (suc zero))))))) h = refl
+dom6 (suc (suc (suc (suc (suc (suc (suc (suc t)))))))) h = absurd (omega h)
+
+dom31 : (t : ℕ) → t < 8 → test_bit 31 t ≡ cond (ltb t 4) (bit xofSuffix t) (eqb t 4)
+unfolding test_bit
+dom31 zero h = refl
+dom31 (suc zero) h = refl
+dom31 (suc (suc zero)) h = refl
+dom31 (suc (suc (suc zero))) h = refl
+dom31 (suc (suc (suc (suc zero)))) h = refl
+dom31 (suc (suc (suc (suc (suc zero))))) h = refl
+dom31 (suc (suc (suc (suc (suc (suc zero)))))) h = refl
+dom31 (suc (suc (suc (suc (suc (suc (suc zero))))))) h = refl
+dom31 (suc (suc (suc (suc (suc (suc (suc (suc t)))))))) h = absurd (omega h)
+
+pub domain-bits : (p : ℕ) → (p ≡ 6) ⊎ (p ≡ 31) →
+    (length (domain p) + 3 ≤ 8)
+  × ((t : ℕ) → t < 8 → test_bit p t ≡ cond (ltb t (length (domain p))) (bit (domain p) t) (eqb t (length (domain p))))
+domain-bits p c = elim c [
+    | inl e ↦ subst (λ q. (length (domain q) + 3 ≤ 8)
+          × ((t : ℕ) → t < 8 → test_bit q t ≡ cond (ltb t (length (domain q))) (bit (domain q) t) (eqb t (length (domain q))))) (sym e)
+        (omega, dom6)
+    | inr e ↦ subst (λ q. (length (domain q) + 3 ≤ 8)
+          × ((t : ℕ) → t < 8 → test_bit q t ≡ cond (ltb t (length (domain q))) (bit (domain q) t) (eqb t (length (domain q))))) (sym e)
+        (omega, dom31)
+  ]
+
+-- pad10*1's bits after the domain bits: a 1, J zeros, a 1.
+bit-pad : (J u : ℕ) → u < J + 2 → bit ((true ∷ replicate J false) ++ (true ∷ [])) u ≡ cond (eqb u 0) true (eqb u (1 + J))
+bit-pad J zero h = refl
+bit-pad J (suc u) h =
+    let lr : length (replicate J false) ≡ J = length-replicate J false in
+    let cases : (u < J) ⊎ (u ≡ J) = omega in
+    elim cases [
+      | inl lt ↦
+          let r : cond (eqb (suc u) 0) true (eqb (suc u) (1 + J)) ≡ false = grind in
+          get_or-append (replicate J false) (true ∷ []) false u (omega (lr, lt))
+          ∙ get_or-replicate false false J lt ∙ sym r
+      | inr eq ↦
+          let r : cond (eqb (suc u) 0) true (eqb (suc u) (1 + J)) ≡ true = grind in
+          let z : u - length (replicate J false) ≡ 0 = omega (lr, eq) in
+          get_or-append_right (replicate J false) (true ∷ []) false u (omega (lr, eq))
+          ∙ ap (λ i. get_or (true ∷ []) i false) z ∙ sym r
+    ]
+
+bit-dom-pad : (dom : List Bool) (J t : ℕ) → t < length dom + 2 + J →
+    bit (dom ++ ((true ∷ replicate J false) ++ (true ∷ []))) t
+    ≡ cond (ltb t (length dom)) (bit dom t) (cond (eqb t (length dom)) true (eqb t (length dom + 1 + J)))
+bit-dom-pad dom J t h =
+    let X = (true ∷ replicate J false) ++ (true ∷ []) in
+    let cases : (t < length dom) ⊎ (length dom ≤ t) = omega in
+    elim cases [
+      | inl lt ↦
+          let e : ltb t (length dom) ≡ true = grind in
+          get_or-append dom X false t lt
+          ∙ sym (ap (λ c. cond c (bit dom t) (cond (eqb t (length dom)) true (eqb t (length dom + 1 + J)))) e)
+      | inr ge ↦
+          let e : ltb t (length dom) ≡ false = grind in
+          let e0 : eqb (t - length dom) 0 ≡ eqb t (length dom) = eqb-iff (t - length dom) 0 t (length dom) (λ q. omega (q, ge)) (λ q. omega q) in
+          let e1 : eqb (t - length dom) (1 + J) ≡ eqb t (length dom + 1 + J) =
+              eqb-iff (t - length dom) (1 + J) t (length dom + 1 + J) (λ q. omega (q, ge)) (λ q. omega q) in
+          get_or-append_right dom X false t ge
+          ∙ bit-pad J (t - length dom) (omega h)
+          ∙ ap₂ (λ a c. cond a true c) e0 e1
+          ∙ sym (ap (λ c. cond c (bit dom t) (cond (eqb t (length dom)) true (eqb t (length dom + 1 + J)))) e)
+    ]
+
+pad-final : (D t n : ℕ) (bd tp : Bool) → D + 2 ≤ 8 → t < 8 * n → 0 < n → (t < 8 → tp ≡ cond (ltb t D) bd (eqb t D)) →
+    cond (ltb t D) bd (cond (eqb t D) true (eqb t (8 * n - 1))) ≡ not (beq (cond (ltb t 8) tp false) (eqb t (8 * n - 1)))
+pad-final D t n bd tp hD ht hn htp = grind
+
+-- pad10*1's count of zeros, after a message of M bytes and D domain bits: the padding fills
+-- the rest of the last block of R bytes, which has M % R bytes of the message.
+padLen : (R M D : ℕ) → 0 < R → D + 3 ≤ 8 → padLen_j (8 * R) (8 * M + D) ≡ 8 * (R - M % R) - D - 2
+padLen R M D pr hD =
+    let a = M / R in
+    let k = M % R in
+    let dm : R * a + k ≡ M = div-add-mod M R in
+    let kr : k < R = mod-lt M pr in
+    let q : (8 * M + D + 2) / (8 * R) ≡ a = div-eq_of_lt-le (8 * R) (omega (dm, kr)) (omega (dm, kr)) in
+    let r : (8 * M + D + 2) % (8 * R) ≡ 8 * k + D + 2 =
+        mod_def (8 * M + D + 2) (8 * R) ∙ ap (λ x. 8 * M + D + 2 - 8 * R * x) q ∙ omega (dm, kr) in
+    ap (λ x. (8 * R - x) % (8 * R)) r ∙ mod-eq_of_lt (omega kr) ∙ omega kr
+
+-- The message's bits, its domain bits and pad10*1 are the bits of the padded message.
+pub sponge-padded : (R p : ℕ) (m : List ℕ) → 0 < R → (p ≡ 6) ⊎ (p ≡ 31) →
+    (bytesToBits m ++ domain p) ++ pad10*1 (8 * R) (length (bytesToBits m ++ domain p)) ≡ bytesToBits (padded R p m)
+sponge-padded R p m pr c =
+    let dom = domain p in
+    let D = length dom in
+    let k = length m % R in
+    let kr : k < R = mod-lt (length m) pr in
+    let n = R - k in
+    let J = 8 * n - D - 2 in
+    let df = domain-bits p c in
+    let lenN : length (bytesToBits m ++ dom) ≡ 8 * length m + D =
+        length-append (bytesToBits m) dom ∙ ap (λ x. x + D) (length-bytesToBits m) in
+    let pj : padLen_j (8 * R) (length (bytesToBits m ++ dom)) ≡ J =
+        ap (padLen_j (8 * R)) lenN ∙ padLen R (length m) D pr df.0 in
+    let pad = (true ∷ replicate J false) ++ (true ∷ []) in
+    let padeq : pad10*1 (8 * R) (length (bytesToBits m ++ dom)) ≡ pad =
+        ap (λ j. (true ∷ replicate j false) ++ (true ∷ [])) pj in
+    let F = λ (i : ℕ). bit_xor (cond (eqb i 0) p 0) (cond (eqb (k + i) (R - 1)) 128 0) in
+    let lpad : length (bytesToBits (padding R p k)) ≡ 8 * n =
+        length-bytesToBits (padding R p k) ∙ ap (λ x. 8 * x) (length-of_fn n F) in
+    let lL : length (dom ++ pad) ≡ 8 * n =
+        length-append dom pad ∙ ap (λ x. D + x) (length-append (true ∷ replicate J false) (true ∷ []))
+        ∙ ap (λ x. D + (suc x + 1)) (length-replicate J false) ∙ omega (df.0, kr) in
+    let tail : dom ++ pad ≡ bytesToBits (padding R p k) =
+        ext_get_or false (dom ++ pad) (bytesToBits (padding R p k)) (lL ∙ sym lpad) (λ t lt.
+          let lt' : t < 8 * n = omega (lt, lL) in
+          let e : D + 1 + J ≡ 8 * n - 1 = omega (df.0, kr) in
+          bit-dom-pad dom J t (omega (lt', df.0, kr))
+          ∙ ap (λ x. cond (ltb t D) (bit dom t) (cond (eqb t D) true (eqb t x))) e
+          ∙ pad-final D t n (bit dom t) (test_bit p t) (omega df.0) lt' (omega kr) (λ h. df.1 t h)
+          ∙ sym (padding-bit R p k t kr lt')) in
+    append_assoc (bytesToBits m) dom (pad10*1 (8 * R) (length (bytesToBits m ++ dom)))
+    ∙ ap (λ X. bytesToBits m ++ (dom ++ X)) padeq
+    ∙ ap (λ X. bytesToBits m ++ X) tail
+    ∙ sym (bytesToBits-append m (padding R p k))
+
+-- ── The output ────────────────────────────────────────────────────────────────────────────
+
+pub absorbed-eq : (R p : ℕ) (m : List ℕ) → 0 < R → (p ≡ 6) ⊎ (p ≡ 31) →
+    SPONGE_absorb KECCAK_f (8 * R) ((bytesToBits m ++ domain p) ++ pad10*1 (8 * R) (length (bytesToBits m ++ domain p)))
+    ≡ absorbed R p m
+absorbed-eq R p m pr c =
+    ap (SPONGE_absorb KECCAK_f (8 * R)) (sponge-padded R p m pr c) ∙ SPONGE_absorb-bytes R (padded R p m) pr
+
+output-unfold : (R p : ℕ) (m : List ℕ) (n : ℕ) → R < 200 →
+    output R p m n ≡ bitsToBytes (SPONGE_squeeze KECCAK_f (8 * R) (8 * n) (8 * n) []
+      (SPONGE_absorb KECCAK_f (8 * R) ((bytesToBits m ++ domain p) ++ pad10*1 (8 * R) (length (bytesToBits m ++ domain p)))))
+output-unfold R p m n h =
+    let e : 1600 - (1600 - 8 * R) ≡ 8 * R = omega in
+    ap (λ r. bitsToBytes (SPONGE_squeeze KECCAK_f r (8 * n) (8 * n) []
+      (SPONGE_absorb KECCAK_f r ((bytesToBits m ++ domain p) ++ pad10*1 r (length (bytesToBits m ++ domain p)))))) e
+
+pub output-length : (R p : ℕ) (m : List ℕ) (n : ℕ) → 0 < R → R < 200 → R % 8 ≡ 0 → length (output R p m n) ≡ n
+output-length R p m n pr rl r8 =
+    let S0 = SPONGE_absorb KECCAK_f (8 * R) ((bytesToBits m ++ domain p) ++ pad10*1 (8 * R) (length (bytesToBits m ++ domain p))) in
+    let st = squeeze-stream (8 * R) (8 * n) S0 (omega pr) (omega rl) (length-SPONGE_absorb (8 * R) _) in
+    ap length (output-unfold R p m n rl)
+    ∙ length-bitsToBytes (SPONGE_squeeze KECCAK_f (8 * R) (8 * n) (8 * n) [] S0)
+    ∙ ap (λ x. x / 8) st.0 ∙ omega
+
+pub output-at : (R p : ℕ) (m : List ℕ) (n j : ℕ) → 0 < R → R < 200 → R % 8 ≡ 0 → (p ≡ 6) ⊎ (p ≡ 31) → j < n →
+    get_or (output R p m n) j 0 ≡ out_byte R (absorbed R p m) j
+output-at R p m n j pr rl r8 c jn =
+    let S0 = SPONGE_absorb KECCAK_f (8 * R) ((bytesToBits m ++ domain p) ++ pad10*1 (8 * R) (length (bytesToBits m ++ domain p))) in
+    let X = SPONGE_squeeze KECCAK_f (8 * R) (8 * n) (8 * n) [] S0 in
+    let st = squeeze-stream (8 * R) (8 * n) S0 (omega pr) (omega rl) (length-SPONGE_absorb (8 * R) _) in
+    let dm : R * (j / R) + j % R ≡ j = div-add-mod j R in
+    let md : j % R ≡ j - R * (j / R) = mod_def j R in
+    let bits : (z : ℕ) → z < 8 → bit X (8 * j + z) ≡ bit (iterate (j / R) S0) (8 * (j % R) + z) =
+        λ z hz.
+          let e8 : (8 * j + z) / 8 ≡ j = omega in
+          let dq : (8 * j + z) / (8 * R) ≡ j / R = sym (div-div-eq-div-mul (8 * j + z) 8 R) ∙ ap (λ x. x / R) e8 in
+          let mq : (8 * j + z) % (8 * R) ≡ 8 * (j % R) + z =
+              mod_def (8 * j + z) (8 * R) ∙ ap (λ x. 8 * j + z - 8 * R * x) dq ∙ omega (dm, md) in
+          st.1 (8 * j + z) (omega jn) ∙ ap₂ (λ a d. bit (iterate a S0) d) dq mq in
+    ap (λ L. get_or L j 0) (output-unfold R p m n rl)
+    ∙ get_or-bitsToBytes X j (omega (st.0, jn))
+    ∙ byte_at-ext X (iterate (j / R) S0) j (j % R) bits
+    ∙ ap (λ S. out_byte R S j) (absorbed-eq R p m pr c)
+
+pub output-prefix : (R p : ℕ) (m : List ℕ) (a c : ℕ) → 0 < R → R < 200 → R % 8 ≡ 0 → (p ≡ 6) ⊎ (p ≡ 31) →
+    take a (output R p m (a + c)) ≡ output R p m a
+output-prefix R p m a c pr rl r8 h =
+    let L = output R p m (a + c) in
+    let lL : length L ≡ a + c = output-length R p m (a + c) pr rl r8 in
+    let lt : length (take a L) ≡ a = length-take_of_le a L (omega lL) in
+    ext_get_or 0 (take a L) (output R p m a) (lt ∙ sym (output-length R p m a pr rl r8)) (λ i hi.
+      get_or-take a L i 0 (omega (hi, lt))
+      ∙ output-at R p m (a + c) i pr rl r8 h (omega (hi, lt))
+      ∙ sym (output-at R p m a i pr rl r8 h (omega (hi, lt))))
+
+-- ── The six functions ─────────────────────────────────────────────────────────────────────
+
+pub output-sha3_224 : (m : List ℕ) → output 144 6 m 28 ≡ sha3_224 m
+unfolding sha3_224 SHA3_224
+output-sha3_224 m = refl
+
+pub output-sha3_256 : (m : List ℕ) → output 136 6 m 32 ≡ sha3_256 m
+unfolding sha3_256 SHA3_256
+output-sha3_256 m = refl
+
+pub output-sha3_384 : (m : List ℕ) → output 104 6 m 48 ≡ sha3_384 m
+unfolding sha3_384 SHA3_384
+output-sha3_384 m = refl
+
+pub output-sha3_512 : (m : List ℕ) → output 72 6 m 64 ≡ sha3_512 m
+unfolding sha3_512 SHA3_512
+output-sha3_512 m = refl
+
+pub output-shake128 : (m : List ℕ) (n : ℕ) → output 168 31 m n ≡ shake128 m n
+unfolding shake128 SHAKE128
+output-shake128 m n = refl
+
+pub output-shake256 : (m : List ℕ) (n : ℕ) → output 136 31 m n ≡ shake256 m n
+unfolding shake256 SHAKE256
+output-shake256 m n = refl

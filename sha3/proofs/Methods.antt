@@ -1,0 +1,576 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Methods ⦃this_target : ThisTarget⦄ where
+
+-- The sponge's methods keep `Absorbing` and `Squeezing` (specs/State.antt), by the steps of
+-- Lanes.antt.
+
+from Rattle.sha3.crate.needs use
+    sponge-impl-KeccakState-append_bytes-loop-i-init-goal, sponge-impl-KeccakState-append_bytes-loop-i-preserved-goal,
+    sponge-impl-KeccakState-append_bytes-returns-clause-absorbs-goal,
+    sponge-impl-KeccakState-append_lanes-loop-chunk-init-goal, sponge-impl-KeccakState-append_lanes-loop-chunk-preserved-goal,
+    sponge-impl-KeccakState-append_lanes-returns-clause-absorbs-goal,
+    sponge-impl-KeccakState-append-loop-rem_data_len-init-goal, sponge-impl-KeccakState-append-loop-rem_data_len-preserved-goal,
+    sponge-impl-KeccakState-append-returns-clause-absorbs-goal, sponge-impl-KeccakState-append-returns-clause-restarts-goal,
+    sponge-impl-KeccakState-apply_padding-returns-clause-pads-goal, sponge-impl-KeccakState-extract_lanes-loop-i-preserved-goal,
+    sponge-impl-KeccakState-extract-loop-rem_result_len-init-goal, sponge-impl-KeccakState-extract-loop-rem_result_len-preserved-goal,
+    sponge-impl-KeccakState-extract-loop-rem_result_len-2-init-goal,
+    sponge-impl-KeccakState-extract-loop-rem_result_len-2-preserved-goal, sponge-impl-KeccakState-extract-returns-clause-output-goal,
+    sponge-impl-KeccakState-new-returns-goal, sponge-impl-KeccakState-reset-returns-clause-absorbed-goal,
+    sponge-load_lane-returns-goal
+from Rattle.sha3.crate.proofs.Lanes use
+    absorb-byte, absorb-flush, absorb-lane, absorb-pad, absorb-start, absorbing-eq, absorbing-mod, lane-bytes, pad-small,
+    lane-byte, output-from, squeeze-advance, squeeze-flush, squeeze-next, squeeze-read, squeeze-start, xor_at-eq, eight, get_or-of-some, squeezing-eq, test_bit-of_little_endian, xor_byte-eq
+from Rattle.sha3.specs.State use Absorbed, Absorbing, Holds, Squeezed, Squeezing, byte_of, xor_byte
+from Rattle.sha3.specs.Sponge use absorbed, out_byte, output, padding
+from Rattle.keccak.specs.Keccak use to_bits, xor_at
+from Rattle.fips202.specs.Fips202 use KECCAK_f
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, None, Some, [], bit_and, bit_xor, cond, drop, eqb, false, inl, inr, leb, length, ltb, not, refl, take,
+    true, ℕ, ⊤, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next, take_next
+from native.Bits use bit_and-two-pow-sub-one, test_bit
+from native.List use
+    drop-drop, get_elem?, get_or, get_or-append, get_or-append_right, get_or-replicate, get_or-set-ne, get_or-set_same, get_or-take,
+    length-drop, length-set, length-take_of_le, set, take-add, take-append-drop, take_of_length-le
+from std.List use List, append-nil, append_assoc
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+
+pub sponge-load_lane-returns {𝓁} : sponge-load_lane-returns-goal {𝓁}
+sponge-load_lane-returns known = λ z hz.
+    ap (λ x. test_bit x z) known.from_le_bytes.ensures.value.0
+    ∙ test_bit-of_little_endian
+        [ known.element-data.value, known.element-data-2.value, known.element-data-3.value, known.element-data-4.value,
+          known.element-data-5.value, known.element-data-6.value, known.element-data-7.value, known.element-data-8.value ] z
+        (known.ranges-data.value, (known.ranges-data-2.value, (known.ranges-data-3.value, (known.ranges-data-4.value,
+         (known.ranges-data-5.value, (known.ranges-data-6.value, (known.ranges-data-7.value, (known.ranges-data-8.value, tt))))))))
+    ∙ ap (λ x. test_bit x (z % 8))
+        (eight known.args.data.now known.args.offset _ _ _ _ _ _ _ _
+          known.element-data.is known.element-data-2.is known.element-data-3.is known.element-data-4.is
+          known.element-data-5.is known.element-data-6.is known.element-data-7.is known.element-data-8.is
+          (z / 8) (omega hz))
+
+pub sponge-impl-KeccakState-new-returns {𝓁} : sponge-impl-KeccakState-new-returns-goal {𝓁}
+sponge-impl-KeccakState-new-returns known = (refl, absorb-start _ _ (λ i h. get_or-replicate 0 0 25 h))
+
+pub sponge-impl-KeccakState-reset-returns-clause-absorbed {𝓁} : sponge-impl-KeccakState-reset-returns-clause-absorbed-goal {𝓁}
+sponge-impl-KeccakState-reset-returns-clause-absorbed known =
+    subst (λ st. Absorbed st []) (sym known.end-self) (refl, absorb-start _ _ known.wipe.ensures.value)
+
+-- ── append_bytes ──────────────────────────────────────────────────────────────────────────
+
+pub sponge-impl-KeccakState-append_bytes-loop-i-init {𝓁} : sponge-impl-KeccakState-append_bytes-loop-i-init-goal {𝓁}
+sponge-impl-KeccakState-append_bytes-loop-i-init known =
+    (omega, λ m ab. absorbing-eq refl (omega) (sym (append-nil m)) ab)
+
+pub sponge-impl-KeccakState-append_bytes-loop-i-preserved {𝓁} : sponge-impl-KeccakState-append_bytes-loop-i-preserved-goal {𝓁}
+sponge-impl-KeccakState-append_bytes-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let k = known.args.self.old.state_index + known.loop-i.i in
+    let ek : known.state_index.result + known.loop-i.i ≡ k = ap (λ x. x + known.loop-i.i) known.state_index.is in
+    let s = known.loop-i.self-state in
+    let v = known.element-buffer.value in
+    let st = ap (λ j. set s (j / 8) (bit_xor known.element-self-state.value (v * 2 ^ (8 * (j % 8)) % 2 ^ 64))) ek
+        ∙ xor_byte-eq s k known.element-self-state.value v (subst (λ j. get_elem? s (j / 8) ≡ Some known.element-self-state.value) ek known.element-self-state.is) in
+    (omega (inv.0, known.loop-i-test.is, known.len.ensures.value, known.i.is), λ m ab.
+      absorbing-eq (sym st) (omega known.i.is)
+        (append_assoc m (take known.loop-i.i known.args.buffer.now) [ v ]
+          ∙ sym (ap (λ L. m ++ L) (ap (λ n. take n known.args.buffer.now) known.i.is ∙ take_next known.args.buffer.now known.loop-i.i known.element-buffer.is)))
+        (absorb-byte known.args.self.old.input_block_size s k (m ++ take known.loop-i.i known.args.buffer.now) v
+          known.ranges-loop-i.self-state-length
+          (omega (known.requires.fits, known.loop-i-test.is, known.len.ensures.value))
+          (omega known.ranges.self-invariant) known.ranges-buffer.value (inv.1 m ab)))
+
+pub sponge-impl-KeccakState-append_bytes-returns-clause-absorbs {𝓁} : sponge-impl-KeccakState-append_bytes-returns-clause-absorbs-goal {𝓁}
+sponge-impl-KeccakState-append_bytes-returns-clause-absorbs known = λ m ab.
+    let inv = known.loop-i.invariant in
+    let n : known.loop-i.i ≡ length known.args.buffer.now = omega (inv.0, known.loop-i-test.is, known.len-2.ensures.value) in
+    subst (λ st. Absorbing st.input_block_size st.state st.state_index (m ++ known.args.buffer.now)) (sym known.end-self)
+      (absorbing-eq refl (omega (n, known.len-2.ensures.value))
+        (ap (λ L. m ++ L) (ap (λ j. take j known.args.buffer.now) n ∙ take_of_length-le known.args.buffer.now (omega)))
+        (inv.1 m ab))
+
+-- ── append_lanes ──────────────────────────────────────────────────────────────────────────
+
+pub sponge-impl-KeccakState-append_lanes-loop-chunk-init {𝓁} : sponge-impl-KeccakState-append_lanes-loop-chunk-init-goal {𝓁}
+sponge-impl-KeccakState-append_lanes-loop-chunk-init known =
+    (grind, grind, grind, grind, grind, λ m ab. absorbing-eq refl refl (sym (append-nil m)) ab)
+
+pub sponge-impl-KeccakState-append_lanes-loop-chunk-preserved {𝓁} : sponge-impl-KeccakState-append_lanes-loop-chunk-preserved-goal {𝓁}
+sponge-impl-KeccakState-append_lanes-loop-chunk-preserved known =
+    let inv = known.loop-chunk.invariant in
+    let R = known.args.self.old.input_block_size in
+    let d = known.args.data.now in
+    let c = known.loop-chunk.chunk in
+    let s = known.loop-chunk.self-state in
+    let k = known.loop-chunk.self-state_index in
+    let w = known.load_lane.result in
+    let s1 = set s known.loop-chunk.lane_index (bit_xor known.element-self-state.value w) in
+    let e1 : s1 ≡ xor_at s (k / 8) w = xor_at-eq s known.loop-chunk.lane_index (k / 8) known.element-self-state.value w (omega inv.1) known.element-self-state.is in
+    let lb = lane-bytes d c w (omega (known.requires.room, known.loop-chunk-test.is)) known.load_lane.ensures.value in
+    let msg : (m : List ℕ) → (m ++ take (8 * c) d) ++ take 8 (drop (8 * c) d) ≡ m ++ take (8 * known.chunk.result) d = λ m.
+        append_assoc m (take (8 * c) d) (take 8 (drop (8 * c) d))
+        ∙ ap (λ L. m ++ L) (sym (take-add (8 * c) 8 d) ∙ ap (λ n. take n d) (omega known.chunk.is)) in
+    let step : (m : List ℕ) → Absorbing R known.args.self.old.state known.args.self.old.state_index m →
+        Absorbing R s1 (k + 8) (m ++ take (8 * known.chunk.result) d) = λ m ab.
+        absorbing-eq (sym e1) refl (msg m)
+          (absorb-lane R s k w (m ++ take (8 * c) d) (take 8 (drop (8 * c) d)) known.ranges-loop-chunk.self-state-length
+            (omega inv.1) (omega (inv.1, inv.2, known.ranges.self-invariant)) (omega known.ranges.self-invariant) lb.0 lb.1
+            (inv.5 m ab)) in
+    (omega (known.chunk.is, known.loop-chunk-test.is),
+     elim known.if-state_index-input_block_size.branch [
+       | inl way ↦ omega (way.lane_index-is, way.self-state_index-is)
+       | inr way ↦ omega (way.lane_index-is, way.self-state_index-is, known.lane_index-2.is, inv.1)
+     ],
+     elim known.if-state_index-input_block_size.branch [
+       | inl way ↦ omega (way.self-state_index-is, known.ranges.self-invariant)
+       | inr way ↦ omega (way.self-state_index-is, way.if-state_index-input_block_size.is, inv.1, inv.2, known.ranges.self-invariant)
+     ],
+     grind, grind, λ m ab. elim known.if-state_index-input_block_size.branch [
+      | inl way ↦
+          absorbing-eq (sym way.self-state-is) (sym way.self-state_index-is) refl
+            (absorb-flush R s1 way.borrow-keccak_permute.new (m ++ take (8 * known.chunk.result) d) (omega known.ranges.self-invariant)
+              (absorbing-eq refl way.if-state_index-input_block_size.is refl (step m ab))
+              way.keccak_permute.ensures.fips202)
+      | inr way ↦ absorbing-eq (sym way.self-state-is) (sym way.self-state_index-is) refl (step m ab)
+    ])
+
+pub sponge-impl-KeccakState-append_lanes-returns-clause-absorbs {𝓁} : sponge-impl-KeccakState-append_lanes-returns-clause-absorbs-goal {𝓁}
+sponge-impl-KeccakState-append_lanes-returns-clause-absorbs known = λ m ab.
+    let inv = known.loop-chunk.invariant in
+    subst (λ st. Absorbing st.input_block_size st.state st.state_index (m ++ take (8 * known.args.lane_count) known.args.data.now))
+      (sym known.end-self)
+      (absorbing-eq refl refl (ap (λ c. m ++ take (8 * c) known.args.data.now) (omega (inv.0, known.loop-chunk-test.is))) (inv.5 m ab))
+
+-- ── append ────────────────────────────────────────────────────────────────────────────────
+
+pub sponge-impl-KeccakState-append-loop-rem_data_len-init {𝓁} : sponge-impl-KeccakState-append-loop-rem_data_len-init-goal {𝓁}
+sponge-impl-KeccakState-append-loop-rem_data_len-init known =
+    let d = known.args.data.now in
+    elim known.if-squeeze_mode.branch [
+      | inl way ↦
+          let new = way.borrow-reset.new in
+          let ab = way.reset.ensures.absorbed in
+          let self-is = way.self-is in
+          (omega known.len-rem_data_len.ensures.value,
+           subst (λ st. st.state_index ≤ st.input_block_size) (sym self-is) (omega (way.reset.ensures.value, ab.1)),
+           subst (λ st. st.squeeze_mode ≡ false) (sym self-is) ab.0,
+           subst (λ st. st.input_block_size ≡ known.args.self.old.input_block_size) (sym self-is) way.reset.ensures.kept.0,
+           λ m ab2. absurd (grind (ab2.0, way.if-squeeze_mode.is)),
+           λ sq. subst (λ st. Absorbing known.args.self.old.input_block_size st.state st.state_index (take 0 d)) (sym self-is)
+             (subst (λ r. Absorbing r new.state new.state_index []) way.reset.ensures.kept.0 ab.1))
+      | inr way ↦
+          let self-is = way.self-is in
+          (omega known.len-rem_data_len.ensures.value,
+           subst (λ st. st.state_index ≤ st.input_block_size) (sym self-is) (omega known.ranges.self-invariant),
+           subst (λ st. st.squeeze_mode ≡ false) (sym self-is) way.if-squeeze_mode.is,
+           subst (λ st. st.input_block_size ≡ known.args.self.old.input_block_size) (sym self-is) refl,
+           λ m ab2. subst (λ st. Absorbing known.args.self.old.input_block_size st.state st.state_index (m ++ take 0 d)) (sym self-is)
+             (absorbing-eq refl refl (sym (append-nil m)) ab2.1),
+           λ sq. absurd (grind (sq, way.if-squeeze_mode.is)))
+    ]
+
+pub sponge-impl-KeccakState-append-loop-rem_data_len-preserved {𝓁} : sponge-impl-KeccakState-append-loop-rem_data_len-preserved-goal {𝓁}
+sponge-impl-KeccakState-append-loop-rem_data_len-preserved known =
+    let inv = known.loop-rem_data_len.invariant in
+    let R = known.args.self.old.input_block_size in
+    let d = known.args.data.now in
+    let di = known.loop-rem_data_len.data_index in
+    let s = known.loop-rem_data_len.self-state in
+    let k = known.loop-rem_data_len.self-state_index in
+    let v = known.element-data.value in
+    let k7 : k % 8 ≢ 0 = λ e. known.if-state_index-ne0.is (bit_and-two-pow-sub-one 3 k ∙ e) in
+    let kR : k < R = omega (inv.1, inv.3, k7, known.ranges.self-invariant) in
+    let step : (M : List ℕ) → Absorbing R s k M →
+        Absorbing R known.borrow-append_byte.new known.borrow-append_byte-then-state_index-ne0.new (M ++ [ v ]) = λ M ab.
+        absorbing-eq (sym known.append_byte.ensures.xor) (sym known.append_byte.ensures.value) refl
+          (absorb-byte R s k M v known.ranges-loop-rem_data_len.self-state-length kR (omega known.ranges.self-invariant)
+            known.ranges-data.value ab) in
+    let tn : take known.data_index.result d ≡ take di d ++ [ v ] =
+        ap (λ n. take n d) known.data_index.is ∙ take_next d di known.element-data.is in
+    (omega (inv.0, known.data_index.is, known.rem_data_len.is, known.if-rem_data_len-gt0.is),
+     omega (known.append_byte.ensures.value, kR, inv.3),
+     inv.2, inv.3,
+     λ m ab. absorbing-eq refl refl (append_assoc m (take di d) [ v ] ∙ ap (λ L. m ++ L) (sym tn)) (step (m ++ take di d) (inv.4 m ab)),
+     λ sq. absorbing-eq refl refl (sym tn) (step (take di d) (inv.5 sq)))
+
+pub sponge-impl-KeccakState-append-returns-clause-absorbs {𝓁} : sponge-impl-KeccakState-append-returns-clause-absorbs-goal {𝓁}
+sponge-impl-KeccakState-append-returns-clause-absorbs known = λ m ab.
+    let inv = known.loop-rem_data_len.invariant in
+    let d = known.args.data.now in
+    let di = known.loop-rem_data_len.data_index in
+    let ifR = known.if-squeeze_mode.self.input_block_size in
+    let s0 = known.loop-rem_data_len.self-state in
+    let k0 = known.loop-rem_data_len.self-state_index in
+    let fin = known.borrow-append_bytes.new in
+    let chain : (M : List ℕ) → Absorbing ifR s0 k0 M → Absorbing fin.input_block_size fin.state fin.state_index (M ++ drop di d) =
+      λ M h.
+        let a1 : Absorbing ifR known.if-state_index-input_block_size.self-state known.if-state_index-input_block_size.self-state_index M =
+            elim known.if-state_index-input_block_size.branch [
+              | inl way ↦ absorbing-eq (sym way.self-state-is) (sym way.self-state_index-is) refl
+                  (absorb-flush ifR s0 way.borrow-keccak_permute.new M (omega known.ranges-if-squeeze_mode.self-invariant)
+                    (absorbing-eq refl way.if-state_index-input_block_size.is refl h) way.keccak_permute.ensures.fips202)
+              | inr way ↦ absorbing-eq (sym way.self-state-is) (sym way.self-state_index-is) refl h
+            ] in
+        let st2 = known.if-full_lanes-gt0.self in
+        let b2 : drop known.if-full_lanes-gt0.data_index d ≡ known.index-2.result.now = sym known.index-2.ensures.value in
+        elim known.if-full_lanes-gt0.branch [
+          | inl way ↦
+              let fl = known.full_lanes.result in
+              let a2 = way.append_lanes.ensures.absorbs M a1 in
+              let a2' : Absorbing st2.input_block_size st2.state st2.state_index (M ++ take (8 * fl) (drop di d)) =
+                  subst (λ st. Absorbing st.input_block_size st.state st.state_index (M ++ take (8 * fl) (drop di d))) (sym way.self-is)
+                    (absorbing-eq refl refl (ap (λ L. M ++ take (8 * fl) L) way.index.ensures.value) a2) in
+              let e : known.if-full_lanes-gt0.data_index ≡ di + 8 * fl = way.data_index-is ∙ way.data_index.is ∙ omega in
+              absorbing-eq refl refl
+                (ap (λ L. (M ++ take (8 * fl) (drop di d)) ++ L) (sym b2 ∙ ap (λ n. drop n d) e ∙ sym (drop-drop (8 * fl) di d))
+                  ∙ append_assoc M (take (8 * fl) (drop di d)) (drop (8 * fl) (drop di d))
+                  ∙ ap (λ L. M ++ L) (take-append-drop (8 * fl) (drop di d)))
+                (known.append_bytes.ensures.absorbs (M ++ take (8 * fl) (drop di d)) a2')
+          | inr way ↦
+              let a2' : Absorbing st2.input_block_size st2.state st2.state_index M =
+                  subst (λ st. Absorbing st.input_block_size st.state st.state_index M) (sym way.self-is) a1 in
+              absorbing-eq refl refl (ap (λ L. M ++ L) (sym b2 ∙ ap (λ n. drop n d) way.data_index-is))
+                (known.append_bytes.ensures.absorbs M a2')
+        ] in
+    subst (λ st. Absorbed st (m ++ d)) (sym known.end-self)
+      (known.append_bytes.ensures.kept.2,
+       absorbing-eq refl refl (append_assoc m (take di d) (drop di d) ∙ ap (λ L. m ++ L) (take-append-drop di d))
+         (chain (m ++ take di d) (subst (λ r. Absorbing r s0 k0 (m ++ take di d)) (sym inv.3) (inv.4 m ab))))
+
+pub sponge-impl-KeccakState-append-returns-clause-restarts {𝓁} : sponge-impl-KeccakState-append-returns-clause-restarts-goal {𝓁}
+sponge-impl-KeccakState-append-returns-clause-restarts known = λ m j sq.
+    let inv = known.loop-rem_data_len.invariant in
+    let d = known.args.data.now in
+    let di = known.loop-rem_data_len.data_index in
+    let ifR = known.if-squeeze_mode.self.input_block_size in
+    let s0 = known.loop-rem_data_len.self-state in
+    let k0 = known.loop-rem_data_len.self-state_index in
+    let fin = known.borrow-append_bytes.new in
+    let chain : (M : List ℕ) → Absorbing ifR s0 k0 M → Absorbing fin.input_block_size fin.state fin.state_index (M ++ drop di d) =
+      λ M h.
+        let a1 : Absorbing ifR known.if-state_index-input_block_size.self-state known.if-state_index-input_block_size.self-state_index M =
+            elim known.if-state_index-input_block_size.branch [
+              | inl way ↦ absorbing-eq (sym way.self-state-is) (sym way.self-state_index-is) refl
+                  (absorb-flush ifR s0 way.borrow-keccak_permute.new M (omega known.ranges-if-squeeze_mode.self-invariant)
+                    (absorbing-eq refl way.if-state_index-input_block_size.is refl h) way.keccak_permute.ensures.fips202)
+              | inr way ↦ absorbing-eq (sym way.self-state-is) (sym way.self-state_index-is) refl h
+            ] in
+        let st2 = known.if-full_lanes-gt0.self in
+        let b2 : drop known.if-full_lanes-gt0.data_index d ≡ known.index-2.result.now = sym known.index-2.ensures.value in
+        elim known.if-full_lanes-gt0.branch [
+          | inl way ↦
+              let fl = known.full_lanes.result in
+              let a2 = way.append_lanes.ensures.absorbs M a1 in
+              let a2' : Absorbing st2.input_block_size st2.state st2.state_index (M ++ take (8 * fl) (drop di d)) =
+                  subst (λ st. Absorbing st.input_block_size st.state st.state_index (M ++ take (8 * fl) (drop di d))) (sym way.self-is)
+                    (absorbing-eq refl refl (ap (λ L. M ++ take (8 * fl) L) way.index.ensures.value) a2) in
+              let e : known.if-full_lanes-gt0.data_index ≡ di + 8 * fl = way.data_index-is ∙ way.data_index.is ∙ omega in
+              absorbing-eq refl refl
+                (ap (λ L. (M ++ take (8 * fl) (drop di d)) ++ L) (sym b2 ∙ ap (λ n. drop n d) e ∙ sym (drop-drop (8 * fl) di d))
+                  ∙ append_assoc M (take (8 * fl) (drop di d)) (drop (8 * fl) (drop di d))
+                  ∙ ap (λ L. M ++ L) (take-append-drop (8 * fl) (drop di d)))
+                (known.append_bytes.ensures.absorbs (M ++ take (8 * fl) (drop di d)) a2')
+          | inr way ↦
+              let a2' : Absorbing st2.input_block_size st2.state st2.state_index M =
+                  subst (λ st. Absorbing st.input_block_size st.state st.state_index M) (sym way.self-is) a1 in
+              absorbing-eq refl refl (ap (λ L. M ++ L) (sym b2 ∙ ap (λ n. drop n d) way.data_index-is))
+                (known.append_bytes.ensures.absorbs M a2')
+        ] in
+    subst (λ st. Absorbed st d) (sym known.end-self)
+      (known.append_bytes.ensures.kept.2,
+       absorbing-eq refl refl (take-append-drop di d)
+         (chain (take di d) (subst (λ r. Absorbing r s0 k0 (take di d)) (sym inv.3) (inv.5 sq.0))))
+
+-- ── apply_padding ─────────────────────────────────────────────────────────────────────────
+
+pub sponge-impl-KeccakState-apply_padding-returns-clause-pads {𝓁} : sponge-impl-KeccakState-apply_padding-returns-clause-pads-goal {𝓁}
+sponge-impl-KeccakState-apply_padding-returns-clause-pads known = λ m ab.
+    let old = known.args.self.old in
+    let R = old.input_block_size in
+    let p = old.padding_value in
+    let s = old.state in
+    let k = old.state_index in
+    let inv = known.ranges.self-invariant in
+    let TOP = 1 * 2 ^ 63 % 2 ^ 64 in
+    let kr : k < R = inv.index.1 known.requires in
+    let ek : known.state_index.result ≡ k = known.state_index.is in
+    let s1o = set s known.lane_pos.result (bit_xor known.element-self-state.value (p * 2 ^ (8 * known.byte_pos.result) % 2 ^ 64)) in
+    let e1 : s1o ≡ xor_byte s k p =
+        ap₂ (λ L c. set s L (bit_xor known.element-self-state.value (p * 2 ^ (8 * c) % 2 ^ 64)))
+          (known.lane_pos.is ∙ ap (λ x. x / 8) ek) (known.byte_pos.is ∙ ap (λ x. x % 8) ek)
+        ∙ xor_byte-eq s k known.element-self-state.value p
+            (subst (λ L. get_elem? s L ≡ Some known.element-self-state.value) (known.lane_pos.is ∙ ap (λ x. x / 8) ek) known.element-self-state.is) in
+    let e2 : set s1o (R / 8 - 1) (bit_xor known.element-self-state-2.value TOP) ≡ xor_at (xor_byte s k p) (R / 8 - 1) TOP =
+        xor_at-eq s1o (R / 8 - 1) (R / 8 - 1) known.element-self-state-2.value TOP refl known.element-self-state-2.is
+        ∙ ap (λ x. xor_at x (R / 8 - 1) TOP) e1 in
+    let pr : 0 < R = omega inv in
+    let a1 = absorb-pad R p s k m pr (omega inv) (omega inv) (pad-small p inv.padding) known.ranges.self-state-length kr ab in
+    let mk : length m % R ≡ k = absorbing-mod R s k m pr kr ab in
+    let a2 = absorb-flush R (xor_at (xor_byte s k p) (R / 8 - 1) TOP) known.borrow-keccak_permute.new (m ++ padding R p (length m % R)) pr
+        (absorbing-eq refl refl (ap (λ c. m ++ padding R p c) (sym mk)) a1)
+        (known.keccak_permute.ensures.fips202 ∙ ap (λ x. KECCAK_f (to_bits x)) e2) in
+    subst (λ st. Squeezing st.input_block_size st.state 0 0 (absorbed R p m)) (sym known.end-self)
+      (squeeze-start R known.borrow-keccak_permute.new (m ++ padding R p (length m % R)) pr a2)
+
+-- ── extract_lanes ─────────────────────────────────────────────────────────────────────────
+
+pub sponge-impl-KeccakState-extract_lanes-loop-i-preserved {𝓁} : sponge-impl-KeccakState-extract_lanes-loop-i-preserved-goal {𝓁}
+sponge-impl-KeccakState-extract_lanes-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let R = known.args.self.old.input_block_size in
+    let rinv = known.ranges.self-invariant in
+    let i = known.loop-i.i in
+    let s0 = known.loop-i.self-state in
+    let k0 = known.loop-i.self-state_index in
+    let ifs = known.if-state_index-input_block_size in
+    let s1 = ifs.self-state in
+    let k1 = ifs.self-state_index in
+    let facts : (ifs.lane_index * 8 ≡ k1) × (k1 + 8 ≤ R) = elim ifs.branch [
+        | inl way ↦ (omega (way.lane_index-is, way.self-state_index-is), omega (way.self-state_index-is, rinv))
+        | inr way ↦
+            (omega (way.lane_index-is, way.self-state_index-is, inv.1),
+             omega (way.self-state_index-is, way.if-state_index-input_block_size.is, inv.1, inv.2, rinv))
+      ] in
+    (omega (known.i.is, known.loop-i-test.is),
+     omega (known.lane_index-2.is, facts.0),
+     facts.1,
+     refl,
+     inv.4,
+     known.borrow-store_lane.length ∙ known.loop-i.output-keeps_length,
+     λ j S sq.
+       let prev = inv.6 j S sq in
+       let a : Squeezing R s1 k1 (j + 8 * i) S = elim ifs.branch [
+           | inl way ↦ squeezing-eq (sym way.self-state-is) (sym way.self-state_index-is) refl
+               (squeeze-flush R s0 way.borrow-keccak_permute.new (j + 8 * i) S (omega rinv)
+                 (squeezing-eq refl way.if-state_index-input_block_size.is refl prev.0) way.keccak_permute.ensures.fips202)
+           | inr way ↦ squeezing-eq (sym way.self-state-is) (sym way.self-state_index-is) refl prev.0
+         ] in
+       (squeezing-eq refl refl (omega known.i.is) (squeeze-advance R s1 k1 (j + 8 * i) 8 S a facts.1),
+        λ t ht.
+          let cases : (t < 8 * i) ⊎ (8 * i ≤ t) = omega in
+          elim cases [
+            | inl lt ↦ known.store_lane.ensures.kept t (omega lt) ∙ prev.1 t lt
+            | inr ge ↦
+                let z = t - 8 * i in
+                let hz : z < 8 = omega (ge, ht, known.i.is) in
+                let et : i * 8 + z ≡ t = omega ge in
+                sym (ap (λ x. get_or known.borrow-store_lane.new x 0) et)
+                ∙ known.store_lane.ensures.bytes z hz
+                ∙ lane-byte s1 ifs.lane_index k1 known.element-self-state.value z facts.0 hz known.element-self-state.is
+                ∙ squeeze-read R s1 k1 (j + 8 * i) z S (omega rinv) (omega rinv) a (omega (facts.1, hz))
+                ∙ ap (λ x. out_byte R S x) (omega ge)
+          ]))
+
+-- ── extract ───────────────────────────────────────────────────────────────────────────────
+
+pub sponge-impl-KeccakState-extract-loop-rem_result_len-init {𝓁} : sponge-impl-KeccakState-extract-loop-rem_result_len-init-goal {𝓁}
+sponge-impl-KeccakState-extract-loop-rem_result_len-init known =
+    let A = known.args.self.old in
+    let R = A.input_block_size in
+    let P = A.padding_value in
+    let rinv = known.ranges.self-invariant in
+    let pr : 0 < R = omega rinv in
+    let IF = known.if-not-squeeze_mode.self in
+    let IFfacts : (IF.input_block_size ≡ R) × (IF.padding_value ≡ P) × (IF.squeeze_mode ≡ true)
+        × (IF.state_index ≤ IF.input_block_size)
+        × ((m : List ℕ) (j : ℕ) → Holds A m j → Squeezing R IF.state IF.state_index j (absorbed R P m)) =
+      elim known.if-not-squeeze_mode.branch [
+        | inl way ↦
+            let ens = way.apply_padding.ensures in
+            let new = way.borrow-apply_padding.new in
+            subst (λ st. (st.input_block_size ≡ R) × (st.padding_value ≡ P) × (st.squeeze_mode ≡ true)
+                × (st.state_index ≤ st.input_block_size)
+                × ((m : List ℕ) (j : ℕ) → Holds A m j → Squeezing R st.state st.state_index j (absorbed R P m))) (sym way.self-is)
+              (ens.kept.0, ens.kept.1, ens.value.1, omega ens.value.0,
+               λ m j h. elim h [
+                 | inl ab ↦ subst (λ r. Squeezing r new.state new.state_index j (absorbed R P m)) ens.kept.0
+                     (squeezing-eq refl (sym ens.value.0) (sym ab.1) (ens.pads m ab.0.1))
+                 | inr sq ↦ absurd (grind (sq.0, way.if-not-squeeze_mode.is))
+               ])
+        | inr way ↦
+            subst (λ st. (st.input_block_size ≡ R) × (st.padding_value ≡ P) × (st.squeeze_mode ≡ true)
+                × (st.state_index ≤ st.input_block_size)
+                × ((m : List ℕ) (j : ℕ) → Holds A m j → Squeezing R st.state st.state_index j (absorbed R P m))) (sym way.self-is)
+              (refl, refl, way.if-not-squeeze_mode.is, rinv.index.0,
+               λ m j h. elim h [
+                 | inl ab ↦ absurd (grind (ab.0.0, way.if-not-squeeze_mode.is))
+                 | inr sq ↦ sq.1
+               ])
+      ] in
+    let AF = known.after-if-rem_result_len-gt0 in
+    let AFfacts : (AF.self-state_index ≤ IF.input_block_size)
+        × ((m : List ℕ) (j : ℕ) → Holds A m j → Squeezing R AF.self-state AF.self-state_index j (absorbed R P m)) =
+      elim AF.branch [
+        | inl way ↦ (omega way.self-state_index-is,
+            λ m j h. squeezing-eq (sym way.self-state-is) (sym way.self-state_index-is) refl
+              (squeeze-flush R IF.state way.borrow-keccak_permute.new j (absorbed R P m) pr
+                (squeezing-eq refl (way.if-state_index-input_block_size.is ∙ IFfacts.0) refl (IFfacts.4 m j h))
+                way.keccak_permute.ensures.fips202))
+        | inr way ↦ (subst (λ x. x ≤ IF.input_block_size) (sym way.self-state_index-is) IFfacts.3,
+            λ m j h. squeezing-eq (sym way.self-state-is) (sym way.self-state_index-is) refl (IFfacts.4 m j h))
+      ] in
+    (omega known.len-rem_result_len.ensures.value, refl, AFfacts.0, IFfacts.2, IFfacts.0, IFfacts.1,
+     λ m j h. (squeezing-eq refl refl (omega) (AFfacts.1 m j h), λ t ht. absurd (omega ht)))
+
+pub sponge-impl-KeccakState-extract-loop-rem_result_len-preserved {𝓁} : sponge-impl-KeccakState-extract-loop-rem_result_len-preserved-goal {𝓁}
+sponge-impl-KeccakState-extract-loop-rem_result_len-preserved known =
+    let A = known.args.self.old in
+    let R = A.input_block_size in
+    let P = A.padding_value in
+    let rinv = known.ranges.self-invariant in
+    let pr : 0 < R = omega rinv in
+    let rl : R < 200 = omega rinv in
+    let L1 = known.loop-rem_result_len in
+    let inv = L1.invariant in
+    let k = L1.self-state_index in
+    let ri = L1.result_index in
+    let out = L1.output in
+    let v = known.extract_byte-output.result in
+    let s = known.after-if-rem_result_len-gt0.self-state in
+    let k7 : k % 8 ≢ 0 = λ e. known.if-state_index-ne0.is (bit_and-two-pow-sub-one 3 k ∙ e) in
+    let kr : k < R = omega (inv.2, inv.4, k7, rinv) in
+    let lo : ri < length out = at_bound out ri known.element-output.is in
+    (omega (inv.0, known.result_index.is, known.rem_result_len.is, known.if-rem_result_len-gt0-2.is, length-set out ri v),
+     length-set out ri v ∙ inv.1,
+     omega (known.extract_byte-output.ensures.value, kr, inv.4),
+     inv.3, inv.4, inv.5,
+     λ m j h.
+       let prev = inv.6 m j h in
+       (squeezing-eq refl (sym known.extract_byte-output.ensures.value) (omega known.result_index.is)
+          (squeeze-advance R s k (j + ri) 1 (absorbed R P m) prev.0 (omega kr)),
+        λ t ht.
+          let cases : (t < ri) ⊎ (t ≡ ri) = omega (ht, known.result_index.is) in
+          elim cases [
+            | inl lt ↦ get_or-set-ne out ri t v 0 (λ q. omega (q, lt)) ∙ prev.1 t lt
+            | inr e ↦
+                ap (λ x. get_or (set out ri v) x 0) e ∙ get_or-set_same out ri v 0 lo
+                ∙ known.extract_byte-output.ensures.byte
+                ∙ squeeze-next R s k (j + ri) (absorbed R P m) pr rl prev.0 kr
+                ∙ ap (λ x. out_byte R (absorbed R P m) x) (omega e)
+          ]))
+
+pub sponge-impl-KeccakState-extract-loop-rem_result_len-2-init {𝓁} : sponge-impl-KeccakState-extract-loop-rem_result_len-2-init-goal {𝓁}
+sponge-impl-KeccakState-extract-loop-rem_result_len-2-init known =
+    let A = known.args.self.old in
+    let R = A.input_block_size in
+    let P = A.padding_value in
+    let L1 = known.loop-rem_result_len in
+    let inv1 = L1.invariant in
+    let ri = L1.result_index in
+    let out = L1.output in
+    let s = known.after-if-rem_result_len-gt0.self-state in
+    let FL = known.if-full_lanes-gt0 in
+    let kl : length FL.output ≡ length known.args.output.old = FL.output-keeps_length ∙ inv1.1 in
+    elim FL.branch [
+      | inl way ↦
+          let fl = known.full_lanes.result in
+          let new = way.borrow-extract_lanes.new in
+          let ens = way.extract_lanes.ensures in
+          let lf : (way.index.result.old ≡ drop ri out) × (way.borrow-index.new ≡ take ri out ++ way.index.result.new) =
+              way.index.ensures.value in
+          let eri : FL.result_index ≡ ri + fl * 8 = way.result_index-is ∙ way.result_index.is in
+          let lt : length (take ri out) ≡ ri = length-take_of_le ri out (omega inv1.0) in
+          subst (λ st. (FL.result_index + FL.rem_result_len ≡ length FL.output) × (length FL.output ≡ length known.args.output.old)
+                × (st.state_index ≤ st.input_block_size) × (st.squeeze_mode ≡ true) × (st.input_block_size ≡ R)
+                × (st.padding_value ≡ P)
+                × ((m : List ℕ) (j : ℕ) → Holds A m j →
+                    Squeezing R st.state st.state_index (j + FL.result_index) (absorbed R P m)
+                  × ((t : ℕ) → t < FL.result_index → get_or FL.output t 0 ≡ out_byte R (absorbed R P m) (j + t))))
+            (sym way.self-is)
+            (omega (eri, way.rem_result_len-is, way.rem_result_len.is, known.full_lanes.is, inv1.0, FL.output-keeps_length),
+             kl, way.ranges-returned-self.self-invariant.index.0, ens.value, ens.kept.0 ∙ inv1.4, ens.kept.1 ∙ inv1.5,
+             λ m j h.
+               let prev = inv1.6 m j h in
+               let sqs = ens.squeezes (j + ri) (absorbed R P m)
+                   (subst (λ r. Squeezing r s L1.self-state_index (j + ri) (absorbed R P m)) (sym inv1.4) prev.0) in
+               (subst (λ r. Squeezing r new.state new.state_index (j + FL.result_index) (absorbed R P m)) (ens.kept.0 ∙ inv1.4)
+                  (squeezing-eq refl refl (omega eri) sqs.0),
+                λ t ht.
+                  let fo : FL.output ≡ take ri out ++ way.borrow.new =
+                      way.output-is ∙ lf.1 ∙ ap (λ x. take ri out ++ x) way.end-value in
+                  let cases : (t < ri) ⊎ (ri ≤ t) = omega in
+                  ap (λ L. get_or L t 0) fo ∙ elim cases [
+                    | inl l ↦ get_or-append (take ri out) way.borrow.new 0 t (omega (lt, l)) ∙ get_or-take ri out t 0 l ∙ prev.1 t l
+                    | inr g ↦
+                        get_or-append_right (take ri out) way.borrow.new 0 t (omega (lt, g))
+                        ∙ ap (λ x. get_or way.borrow.new (t - x) 0) lt
+                        ∙ sqs.1 (t - ri) (omega (ht, eri, g))
+                        ∙ ap₂ (λ r x. out_byte r (absorbed R P m) x) inv1.4 (omega g)
+                  ]))
+      | inr way ↦
+          subst (λ st. (FL.result_index + FL.rem_result_len ≡ length FL.output) × (length FL.output ≡ length known.args.output.old)
+                × (st.state_index ≤ st.input_block_size) × (st.squeeze_mode ≡ true) × (st.input_block_size ≡ R)
+                × (st.padding_value ≡ P)
+                × ((m : List ℕ) (j : ℕ) → Holds A m j →
+                    Squeezing R st.state st.state_index (j + FL.result_index) (absorbed R P m)
+                  × ((t : ℕ) → t < FL.result_index → get_or FL.output t 0 ≡ out_byte R (absorbed R P m) (j + t))))
+            (sym way.self-is)
+            (omega (way.result_index-is, way.rem_result_len-is, inv1.0, FL.output-keeps_length),
+             kl, inv1.2, inv1.3, inv1.4, inv1.5,
+             λ m j h.
+               let prev = inv1.6 m j h in
+               (squeezing-eq refl refl (ap (λ x. j + x) (sym way.result_index-is)) prev.0,
+                λ t ht. ap (λ L. get_or L t 0) way.output-is ∙ prev.1 t (omega (ht, way.result_index-is))))
+    ]
+
+pub sponge-impl-KeccakState-extract-loop-rem_result_len-2-preserved {𝓁} : sponge-impl-KeccakState-extract-loop-rem_result_len-2-preserved-goal {𝓁}
+sponge-impl-KeccakState-extract-loop-rem_result_len-2-preserved known =
+    let A = known.args.self.old in
+    let R = A.input_block_size in
+    let P = A.padding_value in
+    let rinv = known.ranges.self-invariant in
+    let pr : 0 < R = omega rinv in
+    let rl : R < 200 = omega rinv in
+    let L2 = known.loop-rem_result_len-2 in
+    let inv = L2.invariant in
+    let IF2 = known.if-state_index-input_block_size-2 in
+    let k = IF2.self-state_index in
+    let s = IF2.self-state in
+    let ri = L2.result_index in
+    let out = L2.output in
+    let v = known.extract_byte-output-2.result in
+    let lo : ri < length out = at_bound out ri known.element-output.is in
+    let kfacts : (k < R) × ((m : List ℕ) (j : ℕ) → Holds A m j → Squeezing R s k (j + ri) (absorbed R P m)) =
+      elim IF2.branch [
+        | inl way ↦ (omega (way.self-state_index-is, rinv),
+            λ m j h. squeezing-eq (sym way.self-state-is) (sym way.self-state_index-is) refl
+              (squeeze-flush R L2.self-state way.borrow-keccak_permute-then-state_index-input_block_size.new (j + ri) (absorbed R P m) pr
+                (squeezing-eq refl (way.if-state_index-input_block_size-2.is ∙ inv.4) refl (inv.6 m j h).0)
+                way.keccak_permute-then-state_index-input_block_size.ensures.fips202))
+        | inr way ↦ (omega (way.self-state_index-is, way.if-state_index-input_block_size-2.is, inv.2, inv.4),
+            λ m j h. squeezing-eq (sym way.self-state-is) (sym way.self-state_index-is) refl (inv.6 m j h).0)
+      ] in
+    (omega (inv.0, known.result_index.is, known.rem_result_len.is, known.loop-rem_result_len-2-test.is, length-set out ri v),
+     length-set out ri v ∙ inv.1,
+     omega (known.extract_byte-output-2.ensures.value, kfacts.0, inv.4),
+     inv.3, inv.4, inv.5,
+     λ m j h.
+       let prev = inv.6 m j h in
+       let sq = kfacts.1 m j h in
+       (squeezing-eq refl (sym known.extract_byte-output-2.ensures.value) (omega known.result_index.is)
+          (squeeze-advance R s k (j + ri) 1 (absorbed R P m) sq (omega kfacts.0)),
+        λ t ht.
+          let cases : (t < ri) ⊎ (t ≡ ri) = omega (ht, known.result_index.is) in
+          elim cases [
+            | inl lt ↦ get_or-set-ne out ri t v 0 (λ q. omega (q, lt)) ∙ prev.1 t lt
+            | inr e ↦
+                ap (λ x. get_or (set out ri v) x 0) e ∙ get_or-set_same out ri v 0 lo
+                ∙ known.extract_byte-output-2.ensures.byte
+                ∙ squeeze-next R s k (j + ri) (absorbed R P m) pr rl sq kfacts.0
+                ∙ ap (λ x. out_byte R (absorbed R P m) x) (omega e)
+          ]))
+
+pub sponge-impl-KeccakState-extract-returns-clause-output {𝓁} : sponge-impl-KeccakState-extract-returns-clause-output-goal {𝓁}
+sponge-impl-KeccakState-extract-returns-clause-output known = λ m j h.
+    let A = known.args.self.old in
+    let R = A.input_block_size in
+    let rinv = known.ranges.self-invariant in
+    let L2 = known.loop-rem_result_len-2 in
+    let inv = L2.invariant in
+    let n = length known.args.output.old in
+    let prev = inv.6 m j h in
+    let rn : L2.result_index ≡ n = omega (inv.0, inv.1, known.loop-rem_result_len-2-test.is) in
+    known.end-output
+    ∙ output-from R A.padding_value m j n L2.output (omega rinv) (omega rinv) (omega rinv) rinv.padding inv.1
+        (λ t ht. prev.1 t (omega (ht, rn)))
