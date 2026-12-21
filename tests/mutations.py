@@ -87,7 +87,7 @@ BUGS = {
     "T1": ("the twin's pad10*1 one zero short: j = (x - (m + 1) % x) % x, not (m + 2), the code "
            "unchanged",
            [(TWIN, "padLen_j x m = (x - (m + 2) % x) % x", "padLen_j x m = (x - (m + 1) % x) % x")],
-           ["//fips202/kats", "//sha3"]),
+           ["//fips202/kats:fips202_kats", "//sha3"]),
     "D1": ("the driver without its check that hex has an even length (`unhex` could read past the end)",
            [(DRIVER, "        if text.len() % 2 != 0 {\n            return None;\n        }\n        let mut out = Vec::new();\n"
                      "        let mut i: usize = 0;\n",

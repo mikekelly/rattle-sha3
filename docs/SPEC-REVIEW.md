@@ -8,14 +8,15 @@ definition was then read against FIPS 202 (August 2015), with the results below.
 Evidence beyond the reading:
 
 - 23 NIST CAVP vectors are theorems about the twin, proved by `refl` (`fips202/kats/`, the
-  crate `//fips202/kats`, so `bazel build //...` checks them). They
+  crate `//fips202/kats:fips202_kats`, so `bazel build //...` checks them). They
   cover all six functions: the empty message; messages one byte below the rate (SHA3-224,
   SHA3-256 and SHA3-512) and exactly at it (all but SHA3-224); messages just past two blocks (SHA3-256, SHA3-512 and SHAKE128), and a 547-byte SHA3-256 message, just
   over four blocks. Longer messages meet AnTT's default step limit. SHAKE256 output reaches
   250 bytes, past one block. NIST has no SHAKE128 output longer than 140 bytes, below its
   168-byte rate, so only the differential tests squeeze SHAKE128 past one block.
 - Two planted bugs (a ρ offset off by one, and the padding length off by one) each made all 19
-  vectors of the first set fail.
+  vectors of the first set fail. The padding bug is now T1 of `tests/mutations.py`: re-measured
+  on 21 December 2026, it makes all 23 KATs fail ([PROOFS.md](PROOFS.md#planted-bugs)).
 - The Keccak-f proof ties the twin to SymCrypt's tables. Its ι constants, computed by
   Algorithm 5's LFSR, equal `KECCAK_IOTA_K` as numbers. Its ρ, computed by Algorithm 2, equals
   the code's ρ step with `KECCAK_RHO_K`, which fixes the 24 offsets that the step uses. Entry 0

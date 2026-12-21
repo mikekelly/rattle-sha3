@@ -5,7 +5,7 @@ the repository's root:
 
     git worktree add --detach ../rattle-sha3-plant
     cp user.bazelrc ../rattle-sha3-plant/ 2>/dev/null
-    python3 -I tests/replant.py ../rattle-sha3-plant results.jsonl S1 S2 …
+    python3 -I tests/replant.py ../rattle-sha3-plant results.jsonl S1 S2 …   # whole logs in results.jsonl.logs/
 
 Run from this checkout: tests/mutations.py refuses to write anywhere but the disposable copy.
 With RATTLE_CPUS set, each Bazel command goes through tools/b's CPU lock on its own.
@@ -29,15 +29,18 @@ def run(cmd, cwd, timeout=21600):
 
 
 def refusal(text):
-    """The first lines that say why a build failed: errors and the goals left."""
-    keep = [l.strip() for l in text.splitlines()
-            if l.startswith("error") or l.startswith("ERROR") or l.lstrip().startswith("goal ")]
-    return keep[:6]
+    """The first lines that say why a build failed: errors, where (`--> FILE:LINE`), and the goals
+    left, each cut to 300 characters."""
+    keep = [l.strip()[:300] for l in text.splitlines()
+            if l.startswith("error") or l.lstrip().startswith("--> ") or l.lstrip().startswith("goal ")]
+    return keep[:8]
 
 
 def main():
     target = pathlib.Path(sys.argv[1]).resolve()
     out = pathlib.Path(sys.argv[2])
+    logs = pathlib.Path(str(out) + ".logs")   # each proof build's whole output, beside OUT
+    logs.mkdir(exist_ok=True)
     if target == ROOT:
         raise SystemExit("the disposable copy must not be this checkout")
     rev = subprocess.run(["git", "-C", str(target), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
@@ -51,6 +54,7 @@ def main():
         for label in mutations.BUGS[bug][2]:
             start = time.time()
             rc, text = run(["tools/b", "build", label], target)
+            (logs / ("%s-%s.log" % (bug, label.strip("/").replace("/", "_").replace(":", "_")))).write_text(text)
             rec["builds"][label] = {"rc": rc, "seconds": round(time.time() - start), "refusal": refusal(text)}
             print(bug, label, "rc", rc, flush=True)
         if bug not in mutations.NO_TESTS:

@@ -1,6 +1,6 @@
 """Writes fips202/kats/specs/Cavp.antt: NIST known-answer vectors stated as theorems about the
 twin, each proved by `refl`, so AnTT's kernel runs the specification on them. The crate
-//fips202/kats checks them, so `bazel build //...` does.
+//fips202/kats:fips202_kats checks them, so `bazel build //...` does.
 
     python3 -I tools/antt_kats.py
 """

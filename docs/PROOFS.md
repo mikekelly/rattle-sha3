@@ -133,26 +133,48 @@ bytes written so far.
 
 ## Planted bugs
 
-Each of these is memory-safe and changes the output. With the functional contracts,
-`bazel build //sha3` refuses every one (checked by hand, then reverted):
+Each bug below is an exact patch in `tests/mutations.py`, which writes only to a disposable copy
+of the repository and refuses this checkout; `tests/replant.py` applies each in turn there,
+builds the targets that must refuse it, and, for a bug in the code that keeps memory safety,
+builds the driver there with `proved = False` and runs the tests on it. The results below were
+measured on 21 December 2026 in a disposable worktree at `6c8fc1d` (the code of `3acc2ba`), with
+`RATTLE_CPUS` set so that each Bazel command took the CPU lock; the raw results, one JSON line
+per bug, are in [plants-remeasured.jsonl](plants-remeasured.jsonl), and the copy was removed
+afterwards. To rerun:
 
-| Bug | Where the build stops |
-|---|---|
-| `extract_byte` reads the next byte of the lane (`8 * ((index + 1) % 8)`) | `extract_byte`'s contract (`result ≡ byte_of state index`) |
-| `reset` leaves the lanes as they are (no `wipe`) | `reset`'s `Absorbed self.new []` |
-| The padding's final bit at bit 62 of the last lane, not 63 | `apply_padding`'s proof (`absorb-pad`) |
-| SHA-3's padding byte set to SHAKE's `0x1f` | The SHA-3 constructors' padding byte, so the SHA-3 one-shots too |
-| `append_bytes` shifts each byte one byte up (`8 * ((state_index + i + 1) % 8)`) | `append_bytes`'s loop invariant |
-| `load_lane` swaps its first two bytes | `load_lane`'s contract |
-| `extract` goes on from a used-up block without permuting it | `extract`'s first loop invariant |
-| `extract_lanes` skips a lane after it permutes (index 8 instead of 0) | `extract_lanes`'s loop invariant |
+```sh
+git worktree add --detach ../rattle-sha3-plant && cp user.bazelrc ../rattle-sha3-plant/
+python3 -I tests/replant.py ../rattle-sha3-plant results.jsonl S1 S2 S3 S4 S5 S6 S7 S8 S9 K1 K2 T1 D1
+```
 
-The first two were checked against the safety proof alone, as published at 15f6bf6, and built
-there: the tests caught the first, and only the state-reuse requests of `tests/differential.py`
-caught the second. The others were not checked against that revision, and some of them, such as
-the lane skipped after a permutation, may break the safety proof's own invariants
-(`lane_index * 8 ≡ state_index`) as well; they show what the functional proof refuses, not
-what it adds over the safety proof.
+**Every bug fails its build.** The tests are `kats.py` (8,084 requests), `differential.py`
+seeds 1 and 2 (4,000 requests each) and `protocol.py`, whose well-formed groups also hash.
+
+| Bug | Where the build stops | Tests on the driver built without proofs |
+|---|---|---|
+| S1 `extract_byte` reads the next byte of the lane (`8 * ((index + 1) % 8)`) | `//sha3`: `sponge-extract_byte`, goal `returns-clause-byte` (`result ≡ byte_of state index`) left open | kats 2,396 of 8,084 pass; differential 2,067 and 2,059 of 4,000; protocol 2 failures |
+| S2 `reset` leaves the lanes as they are (no `wipe`) | `//sha3`: `sponge-impl-KeccakState-reset-returns-clause-absorbed` (reset's `Absorbed self.new []`; `Methods.antt:58`) | **kats all pass** (they never reuse a state); differential 2,825 and 2,811; protocol 2 failures |
+| S3 the padding's final bit at bit 62 of the last lane, not 63 | `//sha3`: `sponge-impl-KeccakState-apply_padding-returns-clause-pads` (`absorb-pad`; `Methods.antt:312`) | kats 0 pass; differential 1 and 0; protocol 122 failures |
+| S4 SHA-3's padding byte set to SHAKE's `0x1f` | `//sha3`: the four SHA-3 constructors, goal `returns-clause-variant` (padding byte 6), so the SHA-3 one-shots too | kats 6,364; differential 1,322 and 1,341; protocol 120 failures |
+| S5 `append_bytes` shifts each byte one byte up (`8 * ((state_index + i + 1) % 8)`) | `//sha3`: `sponge-impl-KeccakState-append_bytes-loop-i-preserved` (its loop invariant; `Methods.antt:76`) | kats 3,216; differential 403 and 406; protocol 121 failures |
+| S6 `load_lane` swaps its first two bytes | `//sha3`: `sponge-load_lane-returns` (its contract; `Methods.antt:49`) | kats 562; differential 377 and 360; protocol 1 failure |
+| S7 `extract` goes on from a used-up block without permuting it (its first check resets the index but no longer permutes) | `//sha3`: `extract`'s loop invariants, first `sponge-impl-KeccakState-extract-loop-rem_result_len-init` (`Methods.antt:403`), and three more | kats 8,079 (5 fail); differential 3,978 and 3,980; **protocol passes** |
+| S8 `extract_lanes` skips a lane after it permutes (state index 8 and lane index 1, not 0) | `//sha3`: `sponge-impl-KeccakState-extract_lanes-loop-i-preserved` (`omega` finds a state that breaks it, with the state index 8; `Methods.antt:330`) | kats 7,075; differential 3,174 and 3,188; protocol 1 failure |
+| S9 `append`'s first loop no longer counts down the bytes left, so it can read past the data (memory safety) | `//sha3`: `sponge-impl-KeccakState-append`, goal `loop-rem_data_len-smaller` (the loop's measure), and the answer of its invariant | not run: a driver without proofs would have undefined behaviour |
+| K1 ρ's offset for lane (2, 0) made 63, not 62, in the code and its code twin alike | `//keccak`: `rho-bits-explicit` (`Steps.antt:58`): the code twin's ρ is no longer FIPS 202's | kats 0; differential 1 and 0; protocol 122 failures |
+| K2 ι's last round constant made `0x8000000080008009`, in the code and its code twin alike | `//keccak`: `iota-constant` (`Steps.antt:108`): the constant is no longer Algorithm 6's | kats 0; differential 1 and 0; protocol 122 failures |
+| T1 the twin's pad10*1 one zero short (`(m + 1) % x` for `(m + 2) % x`), the code unchanged | `//fips202/kats:fips202_kats`: all 23 KATs refused; `//sha3`: `padLen` (`sha3/specs/Lemmas/Output.antt:448`), on which `sponge-padded` rests | not run: the code is unchanged |
+| D1 the driver without its check that hex has an even length | `//cli:sha3cli`: `text-unhex`, goal `loop-i-init` (the invariant that keeps `text[i + 1]` in bounds) | not run: memory safety |
+
+S1 to S8 are the functional bugs of the earlier campaign, by hand, now exact patches. That
+campaign checked the first two against the safety proof alone, as published at `15f6bf6`, where
+both built: the tests caught the first, and only the state-reuse requests of
+`tests/differential.py` caught the second, as they still do (S2 passes every KAT). The other six
+were measured here against the current revision only. Some of them, such as the lane skipped
+after a permutation, may break the safety proof's own invariants (`lane_index * 8 ≡
+state_index`) as well: they show what the current proofs refuse, not what the functional proof
+adds over the safety proof. No bug here is caught by the tests and not the build; S2 and S7 are
+the ones the tests see least.
 
 ## What is not proved
 
