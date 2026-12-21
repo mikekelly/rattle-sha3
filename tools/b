@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# tools/b BAZEL-ARGS...: an optional helper that runs one Bazel command after checking that the
+# Rattle compiler in the sibling checkout is the pinned one.
+#
+# If RATTLE_CPUS is set (a `taskset` CPU list) and the sibling rattle-http checkout has
+# tools/slice-lock, Bazel runs through it, confined to those CPUs, with the lock's descriptor
+# closed for Bazel itself, so that the Bazel server the command may start does not inherit it and
+# hold the lock after the command ends. If RATTLE_CPUS is unset, this is plain `bazel "$@"`.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[ "$(sha256sum ../rattle/rattle/build/rattle | cut -d' ' -f1)" = f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0 ] || { echo "tools/b: wrong rattle compiler" >&2; exit 3; }
+if [ -n "${RATTLE_CPUS:-}" ] && [ -x ../rattle-http/tools/slice-lock ]; then
+    exec ../rattle-http/tools/slice-lock "$RATTLE_CPUS" -- bash -c 'bazel "$@" 9>&-' bazel "$@"
+fi
+exec bazel "$@"
