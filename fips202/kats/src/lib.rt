@@ -1,0 +1,4 @@
+//! Known-answer tests of the FIPS 202 twin, as theorems in `specs/` that a build checks. This
+//! crate has no code.
+
+#![targets("x86_64-linux")]

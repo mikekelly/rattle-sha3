@@ -1,6 +1,0 @@
-{
-  "name": "kats",
-  "src": "src",
-  "mounts": {"fips202": "..", "std": "../../../rattle/antt/lib", "native": "../../../rattle/antt/lib/native"},
-  "native-extensions": ["nat"]
-}

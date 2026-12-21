@@ -35,7 +35,7 @@ libraries. Rust or C code that calls them links a build for which Rattle checks 
 | The one-shot functions compute the twin's byte-level functions, for every input: `sha3_224(data, output)` ensures `output.new ≡ fips.sha3_224 data.now`, and likewise `sha3_256`, `sha3_384` and `sha3_512`; `shake128(data, output)` ensures `output.new ≡ fips.shake128 data.now (length output.old)`, and likewise `shake256` | **Proved** | `sha3/src/lib.rt`, `sha3/proofs/OneShot.antt` |
 | The streaming sponge. `KeccakState::sha3_256()` (and the other five constructors) ensures `specs.Absorbed result []`, with its rate and padding byte (`136` and `6`; SHAKE's is `31`). `reset` ensures `specs.Absorbed self.new []`. `append(data)` ensures `specs.Absorbed self.old m → specs.Absorbed self.new (m ++ data.now)` for every `m`, and, after squeezing without a wipe, `specs.Squeezed self.old m j → specs.Absorbed self.new data.now`. `extract(output, wipe)` ensures `specs.Holds self.old m j → output.new ≡ drop j (specs.output self.old.input_block_size self.old.padding_value m (j + length output.old))`, and `specs.Squeezed self.new m (j + length output.old)` unless `wipe`, and `specs.Absorbed self.new []` if `wipe`. All of them keep the rate and the padding byte | **Proved** | `sha3/src/sponge.rt`, `sha3/specs/`, `sha3/proofs/` |
 | `specs.output R p m n`, defined as `bitsToBytes (KECCAK (1600 − 8R) (bytesToBits m ++ domain p) (8n))`, for every rate R and padding byte p that `KeccakState`'s invariants allow (0 < R < 200, R a multiple of 8, p = 6 or 31; `output-length` needs only the rate conditions, `output-at` also j < n), has `n` bytes, and its byte `j` is byte `j mod R` of the absorbed, padded message's state after `j / R` more permutations (`output-length`, `output-at`), so longer outputs extend shorter ones (`output-prefix`). At the six variants' rates and padding bytes it is the twin's `sha3_224` … `shake256` (`output-sha3_256 : output 136 6 m 32 ≡ sha3_256 m`, `output-shake256 : output 136 31 m n ≡ shake256 m n`, …) | **Proved** | `sha3/specs/Lemmas/Output.antt` |
-| The twin (FIPS 202 in AnTT, transliterated from SymCrypt's Lean spec) gives NIST's answers on 23 CAVP vectors: all six functions, the empty message, messages one byte below or at the rate (docs/SPEC-REVIEW.md lists which), past two blocks, up to 547 bytes, and SHAKE256 output past one block | **Proved**, by `refl`: AnTT's kernel runs the twin | `fips202/kats/` |
+| The twin (FIPS 202 in AnTT, transliterated from SymCrypt's Lean spec) gives NIST's answers on 23 CAVP vectors: all six functions, the empty message, messages one byte below or at the rate (docs/SPEC-REVIEW.md lists which), past two blocks, up to 547 bytes, and SHAKE256 output past one block | **Proved**, by `refl`: AnTT's kernel runs the twin, in the crate `//fips202/kats`, which `bazel build //...` checks | `fips202/kats/specs/Cavp.antt` |
 | The twin says what FIPS 202 says | **Reviewed** line by line | [docs/SPEC-REVIEW.md](SPEC-REVIEW.md) |
 | The test driver's MIR meets the contract of every call it makes into `sha3` and `keccak`, and every run of its executable, which refines that MIR, has no undefined behavior, for any input | **Proved**: the driver's verdict | `cli/` |
 
@@ -54,6 +54,17 @@ The tests are:
   `KeccakState`, or by a state that was used before and then wiped by `extract`, left
   squeezing (so `append` starts a new hash), or `reset`. 4,000 requests per seed, and all
   agree.
+- `tests/protocol.py`: the driver's protocol (the header of `cli/src/main.rt`). 112 malformed
+  requests, among them a field missing or extra, an unknown mode or function, hex of odd
+  length or with a digit that is not hex, `-` inside CHUNKS, two spaces, a leading or trailing
+  space, a carriage return, `once` with several chunks, `once` SHAKE without exactly one output
+  size, a SHA-3 request with OUTPUT, and output sizes that are empty, signed, not decimal or
+  10^9 and over, each stop the driver with exit status 2 after it has answered the request
+  before; 5 lines that are not valid UTF-8 each stop it with exit status 1, likewise; 6 groups
+  of well-formed edge cases (empty lines, upper- and mixed-case hex, `-` and an empty CHUNKS in
+  every mode, SHAKE sizes with leading zeros or of 0, a SHAKE stream with no sizes, a
+  100,000-byte SHAKE256 output, a missing final newline, empty input) are answered as Python's
+  `hashlib` says. 0 failures.
 - Planted bugs, by hand during development (the patches are not in this repository). Four
   bugs in Keccak-f, in the code and its code twin alike, each failed the build. Four bugs in
   the sponge that broke safety failed the build, and four that changed the output failed the
@@ -92,10 +103,11 @@ To believe the proved claims, read:
   preconditions. The `requires` clauses are on crate-private steps, and are proved at every
   call.
 
-Nothing else in `specs/` or `proofs/` needs reading, since AnTT checks it. Both AnTT projects
-here (`fips202/` and `fips202/kats/`) enable AnTT's built-in `nat` extension, which computes
-on natural numbers natively. That is part of what you trust, especially for the KATs, which
-run the twin. Beyond that, the claims rest on Rattle's
+Nothing else in `specs/` or `proofs/` needs reading, since AnTT checks it. Rattle's AnTT, which
+checks every crate here, the known answers of `fips202/kats/` included, runs with AnTT's
+built-in `nat` extension, which computes on natural numbers natively, and so does the twin's
+standalone AnTT project (`fips202/antt-project.json`). That is part of what you trust,
+especially for the KATs, which run the twin. Beyond that, the claims rest on Rattle's
 [trusted base](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md),
 which includes its front end, AnTT, and a model of x86 and Linux. Rattle makes no claims about
 timing, so nothing here says that the code runs in constant time.

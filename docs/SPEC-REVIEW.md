@@ -7,7 +7,8 @@ definition was then read against FIPS 202 (August 2015), with the results below.
 
 Evidence beyond the reading:
 
-- 23 NIST CAVP vectors are theorems about the twin, proved by `refl` (`fips202/kats/`). They
+- 23 NIST CAVP vectors are theorems about the twin, proved by `refl` (`fips202/kats/`, the
+  crate `//fips202/kats`, so `bazel build //...` checks them). They
   cover all six functions: the empty message; messages one byte below the rate (SHA3-224,
   SHA3-256 and SHA3-512) and exactly at it (all but SHA3-224); messages just past two blocks (SHA3-256, SHA3-512 and SHAKE128), and a 547-byte SHA3-256 message, just
   over four blocks. Longer messages meet AnTT's default step limit. SHAKE256 output reaches

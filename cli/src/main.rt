@@ -14,7 +14,7 @@
 //! - CHUNKS is the message in hex, split by `:` into the pieces given to separate `append`
 //!   calls (`-` is the empty message, in one piece);
 //! - OUTPUT, for SHAKE only, is the sizes of successive `extract` calls, split by `,`, each
-//!   below 10^9.
+//!   below 10^9 (with `once`, exactly one size). A SHA-3 request with OUTPUT is malformed.
 //!
 //! It prints the output in hex, one line per request, and skips empty lines. At a malformed
 //! line it stops, with exit status 2. An input or output error gives status 1.
@@ -142,6 +142,10 @@ mod hashing {
 
     /// Through the one-shot functions.
     pub fn one_shot(function: u8, data: &[u8], sizes: &[usize]) -> Option<Vec<u8>> {
+        // OUTPUT is for SHAKE only, as in `streamed`.
+        if function != SHAKE128 && function != SHAKE256 && !sizes.is_empty() {
+            return None;
+        }
         if function == SHA3_224 {
             let mut out = [0u8; 28];
             sha3::sha3_224(data, &mut out);

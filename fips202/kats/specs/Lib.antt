@@ -1,0 +1,2 @@
+-- NIST CAVP vectors as theorems about the twin, `Rattle.fips202_kats.specs.Cavp`.
+pub mod Cavp
